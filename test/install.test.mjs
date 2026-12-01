@@ -16,11 +16,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
+const { dirname, join } = path;
+
+const REPO = join(import.meta.dirname, "..");
 const KEY = "ctrl-shift-a";
 const ACTION = "mod.open:cc-accounts";
 const SAMPLE_KEYS = {
@@ -31,29 +32,43 @@ const SAMPLE_KEYS = {
 let root;
 let n = 0;
 
-function setup({ keys = SAMPLE_KEYS } = {}) {
-  const home = join(root, `h${n++}`);
+const setup = ({ keys = SAMPLE_KEYS } = {}) => {
+  const home = join(root, `h${n}`);
+  n += 1;
   const app = join(home, "app");
   mkdirSync(join(app, "mods"), { recursive: true });
   writeFileSync(join(app, "keys.json"), `${JSON.stringify(keys, null, 2)}\n`);
   return { home, app, keys: join(app, "keys.json") };
-}
+};
 
-function install({ home, app }, args = []) {
+const install = ({ home, app }, args = []) => {
   const r = spawnSync("bash", [join(REPO, "install.sh"), ...args], {
     env: { HOME: home, HERDR_APP_HOME: app, PATH: process.env.PATH },
-    encoding: "utf8",
+    encoding: "utf-8",
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
-}
+};
 
-const readKeys = (file) => JSON.parse(readFileSync(file, "utf8"));
+const readKeys = (file) => JSON.parse(readFileSync(file, "utf-8"));
 const backups = (app) => readdirSync(app).filter((name) => name.startsWith("keys.json.bak-"));
 
 before(() => {
   root = mkdtempSync(join(tmpdir(), "cc-accounts-install-"));
 });
 after(() => rmSync(root, { recursive: true, force: true }));
+
+const withLayout = () => {
+  const env = setup();
+  mkdirSync(join(env.app, "layouts"));
+  copyFileSync(
+    join(REPO, "test", "fixtures", "layout-with-toggle-neighbor.json"),
+    join(env.app, "layouts", "mine.json"),
+  );
+  writeFileSync(join(env.app, "shared.json"), JSON.stringify({ layout: "mine" }));
+  return { ...env, layout: join(env.app, "layouts", "mine.json") };
+};
+
+const hasNodes = (file) => /cc-accounts-panel/u.test(readFileSync(file, "utf-8"));
 
 describe("install.sh", () => {
   test("installs the link, the mod and the key, and a second run changes nothing", () => {
@@ -62,7 +77,7 @@ describe("install.sh", () => {
     assert.equal(first.code, 0, first.err);
     assert.equal(lstatSync(join(env.home, ".local", "bin", "cc-accounts")).isSymbolicLink(), true);
     assert.ok(existsSync(join(env.app, "mods", "cc-accounts", "main.js")));
-    const mod = JSON.parse(readFileSync(join(env.app, "mods", "cc-accounts", "mod.json"), "utf8"));
+    const mod = JSON.parse(readFileSync(join(env.app, "mods", "cc-accounts", "mod.json"), "utf-8"));
     assert.equal(mod.title, "Claude Code accounts");
     assert.equal(readKeys(env.keys).global[KEY], ACTION);
     assert.equal(readKeys(env.keys).global["cmd-t"], "tab.new");
@@ -70,7 +85,7 @@ describe("install.sh", () => {
 
     const second = install(env);
     assert.equal(second.code, 0, second.err);
-    assert.match(second.out, /key ctrl-shift-a: present/);
+    assert.match(second.out, /key ctrl-shift-a: present/u);
     assert.equal(backups(env.app).length, 1);
   });
 
@@ -80,10 +95,17 @@ describe("install.sh", () => {
     const link = join(env.home, ".local", "bin", "cc-accounts");
     const cli = join(env.app, "mods", "cc-accounts", "cc-accounts");
     assert.equal(readlinkSync(link), cli);
-    assert.ok(statSync(cli).mode & 0o111, "the installed CLI is executable");
-    const run = spawnSync(link, ["demo", "on"], { env: { HOME: env.home, PATH: process.env.PATH }, encoding: "utf8" });
+    assert.match(
+      (statSync(cli).mode % 0o1000).toString(8).padStart(3, "0"),
+      /[1357]/u,
+      "the installed CLI is executable",
+    );
+    const run = spawnSync(link, ["demo", "on"], { env: { HOME: env.home, PATH: process.env.PATH }, encoding: "utf-8" });
     assert.equal(run.status, 0, run.stderr);
-    const ls = spawnSync(link, ["ls", "--json"], { env: { HOME: env.home, PATH: process.env.PATH }, encoding: "utf8" });
+    const ls = spawnSync(link, ["ls", "--json"], {
+      env: { HOME: env.home, PATH: process.env.PATH },
+      encoding: "utf-8",
+    });
     assert.equal(JSON.parse(ls.stdout).demo, true);
   });
 
@@ -110,7 +132,7 @@ describe("install.sh", () => {
   test("the recipe, the preview and the generated files of Herdr are not copied", () => {
     const env = setup();
     assert.equal(install(env).code, 0);
-    assert.deepEqual(readdirSync(join(env.app, "mods", "cc-accounts")).sort(), [
+    assert.deepEqual(readdirSync(join(env.app, "mods", "cc-accounts")).toSorted(), [
       "cc-accounts",
       "cli.js",
       "icons",
@@ -136,7 +158,9 @@ describe("install.sh", () => {
     const env = setup();
     install(env);
     const documented = readKeys(join(REPO, "keys.json")).global;
-    for (const [key, action] of Object.entries(documented)) assert.equal(readKeys(env.keys).global[key], action);
+    for (const [key, action] of Object.entries(documented)) {
+      assert.equal(readKeys(env.keys).global[key], action);
+    }
   });
 
   test("a folder at the mod path that is not ours aborts everything", () => {
@@ -147,8 +171,8 @@ describe("install.sh", () => {
     writeFileSync(join(mod, "main.js"), "// theirs\n");
     const r = install(env);
     assert.notEqual(r.code, 0);
-    assert.match(r.err, /not this mod/);
-    assert.equal(readFileSync(join(mod, "main.js"), "utf8"), "// theirs\n");
+    assert.match(r.err, /not this mod/u);
+    assert.equal(readFileSync(join(mod, "main.js"), "utf-8"), "// theirs\n");
     assert.ok(!existsSync(join(env.home, ".local", "bin", "cc-accounts")));
     assert.deepEqual(readKeys(env.keys), SAMPLE_KEYS);
   });
@@ -171,7 +195,7 @@ describe("install.sh", () => {
       const env = setup({ keys: { ...SAMPLE_KEYS, terminal: { [taken]: "terminal.something" } } });
       const r = install(env);
       assert.notEqual(r.code, 0, taken);
-      assert.match(r.err, /already taken/);
+      assert.match(r.err, /already taken/u);
       assert.deepEqual(readKeys(env.keys).terminal, { [taken]: "terminal.something" });
       assert.ok(!existsSync(join(env.home, ".local", "bin", "cc-accounts")));
       assert.deepEqual(backups(env.app), []);
@@ -182,7 +206,7 @@ describe("install.sh", () => {
     const env = setup({ keys: { global: { "shift-ctrl-a": ACTION } } });
     const r = install(env);
     assert.equal(r.code, 0, r.err);
-    assert.match(r.out, /key ctrl-shift-a: present/);
+    assert.match(r.out, /key ctrl-shift-a: present/u);
     assert.deepEqual(readKeys(env.keys), { global: { "shift-ctrl-a": ACTION } });
     assert.deepEqual(backups(env.app), []);
   });
@@ -205,10 +229,10 @@ describe("install.sh", () => {
     assert.equal(r.code, 0, r.err);
     assert.equal(lstatSync(env.keys).isSymbolicLink(), true);
     assert.equal(readKeys(real).global[KEY], ACTION);
-    assert.equal(statSync(real).mode & 0o777, 0o640);
+    assert.equal(statSync(real).mode % 0o1000, 0o640);
     const saved = readdirSync(root).filter((name) => name.startsWith(`real-keys${n}.json.bak-`));
     assert.equal(saved.length, 1);
-    assert.match(saved[0], /\.bak-\d{13}-[0-9a-f]{6}$/);
+    assert.match(saved[0], /\.bak-\d{13}-[0-9a-f]{6}$/u);
   });
 
   test("an invalid keys.json aborts without touching anything else", () => {
@@ -217,7 +241,7 @@ describe("install.sh", () => {
     const r = install(env);
     assert.notEqual(r.code, 0);
     assert.ok(!existsSync(join(env.home, ".local", "bin", "cc-accounts")));
-    assert.equal(readFileSync(env.keys, "utf8"), "{ broken");
+    assert.equal(readFileSync(env.keys, "utf-8"), "{ broken");
   });
 
   test("a file at the link path that is not a link aborts", () => {
@@ -226,7 +250,7 @@ describe("install.sh", () => {
     writeFileSync(join(env.home, ".local", "bin", "cc-accounts"), "mine\n");
     const r = install(env);
     assert.notEqual(r.code, 0);
-    assert.equal(readFileSync(join(env.home, ".local", "bin", "cc-accounts"), "utf8"), "mine\n");
+    assert.equal(readFileSync(join(env.home, ".local", "bin", "cc-accounts"), "utf-8"), "mine\n");
   });
 
   test(
@@ -234,15 +258,15 @@ describe("install.sh", () => {
     { skip: process.getuid?.() === 0 },
     () => {
       const env = setup();
-      const before = readFileSync(env.keys, "utf8");
+      const snapshot = readFileSync(env.keys, "utf-8");
       chmodSync(env.app, 0o555);
       try {
         const r = install(env);
         assert.notEqual(r.code, 0);
-        assert.match(r.err, /could not back up/);
-        assert.match(r.err, /install aborted: could not bind/);
-        assert.doesNotMatch(r.out, /done\./);
-        assert.equal(readFileSync(env.keys, "utf8"), before);
+        assert.match(r.err, /could not back up/u);
+        assert.match(r.err, /install aborted: could not bind/u);
+        assert.doesNotMatch(r.out, /done\./u);
+        assert.equal(readFileSync(env.keys, "utf-8"), snapshot);
       } finally {
         chmodSync(env.app, 0o755);
       }
@@ -257,30 +281,18 @@ describe("install.sh", () => {
     symlinkSync(elsewhere, join(env.home, ".local", "bin", "cc-accounts"));
     const r = install(env);
     assert.notEqual(r.code, 0);
-    assert.match(r.err, /points to another place/);
+    assert.match(r.err, /points to another place/u);
     assert.equal(readlinkSync(join(env.home, ".local", "bin", "cc-accounts")), elsewhere);
     assert.ok(!existsSync(join(env.app, "mods", "cc-accounts")));
     assert.deepEqual(readKeys(env.keys), SAMPLE_KEYS);
   });
 
   describe("--layout and --remove", () => {
-    const withLayout = () => {
-      const env = setup();
-      mkdirSync(join(env.app, "layouts"));
-      copyFileSync(
-        join(REPO, "test", "fixtures", "layout-with-toggle-neighbor.json"),
-        join(env.app, "layouts", "mine.json"),
-      );
-      writeFileSync(join(env.app, "shared.json"), JSON.stringify({ layout: "mine" }));
-      return { ...env, layout: join(env.app, "layouts", "mine.json") };
-    };
-    const hasNodes = (file) => /cc-accounts-panel/.test(readFileSync(file, "utf8"));
-
     test("a plain install leaves the layout alone, --layout places the nodes and the mod gets its icon", () => {
       const env = withLayout();
-      const original = readFileSync(env.layout, "utf8");
+      const original = readFileSync(env.layout, "utf-8");
       assert.equal(install(env).code, 0);
-      assert.equal(readFileSync(env.layout, "utf8"), original);
+      assert.equal(readFileSync(env.layout, "utf-8"), original);
       const r = install(env, ["--layout"]);
       assert.equal(r.code, 0, r.err);
       assert.ok(hasNodes(env.layout));
@@ -307,11 +319,11 @@ describe("install.sh", () => {
 
     test("--remove only takes the nodes out and leaves the link, the mod and the key", () => {
       const env = withLayout();
-      const original = readFileSync(env.layout, "utf8");
+      const original = readFileSync(env.layout, "utf-8");
       install(env, ["--layout"]);
       const r = install(env, ["--remove"]);
       assert.equal(r.code, 0, r.err);
-      assert.equal(readFileSync(env.layout, "utf8"), original);
+      assert.equal(readFileSync(env.layout, "utf-8"), original);
       assert.ok(existsSync(join(env.app, "mods", "cc-accounts", "main.js")));
       assert.equal(readKeys(env.keys).global[KEY], ACTION);
     });
@@ -321,7 +333,7 @@ describe("install.sh", () => {
       writeFileSync(env.layout, JSON.stringify({ id: "root", type: "row", children: [] }));
       const r = install(env, ["--layout"]);
       assert.notEqual(r.code, 0);
-      assert.match(r.err, /layout was not changed/);
+      assert.match(r.err, /layout was not changed/u);
       assert.notEqual(install(env, ["--layout", "--remove"]).code, 0);
       assert.notEqual(install(env, ["--nope"]).code, 0);
     });

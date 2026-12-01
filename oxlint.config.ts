@@ -88,7 +88,12 @@ export default defineConfig({
       // The tests are in no tsconfig (they stand in for Herdr with partial objects), so every value they hold
       // reads as an error type. Decision of 2026-11-23 in AGENTS.md.
       files: ["test/**"],
-      rules: Object.fromEntries(TYPE_AWARE.map((rule) => [`typescript/${rule}`, "off"])),
+      rules: {
+        ...Object.fromEntries(TYPE_AWARE.map((rule) => [`typescript/${rule}`, "off"])),
+        // The Popcode web standard turns it off in tests (decision of 2026-12-01): a test polls a spawned
+        // process or runs its steps in order on purpose.
+        "no-await-in-loop": "off",
+      },
     },
   ],
 });
