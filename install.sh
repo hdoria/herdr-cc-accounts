@@ -32,6 +32,10 @@ done
 fail() { printf 'install aborted: %s\n' "$1" >&2; exit 1; }
 
 command -v node >/dev/null || fail "node is not on PATH"
+# The scripts and the CLI use import.meta.dirname and toSorted: an older Node would skip the layout step and still
+# report success.
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' ||
+  fail "node $(node --version) is too old: cc-accounts needs Node 22 or newer"
 if [ "$REMOVE" = 1 ]; then
   node "$REPO/scripts/place-layout.mjs" remove --app "$APP" || fail "the layout was not changed"
   exit 0

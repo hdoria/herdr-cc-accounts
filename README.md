@@ -143,7 +143,7 @@ right after the `main` block (`"content": { "tab": "active" }`) in the `children
 
 ### Requirements
 
-Node 22 or newer (older versions are not tested), Claude Code (`claude` on `PATH`) and Herdr.app. `cc-accounts which` reads a process environment with `ps -E`, which is the macOS form; elsewhere it answers `unknown`.
+Node 22 or newer (`install.sh` refuses an older one), Claude Code (`claude` on `PATH`) and Herdr.app. `cc-accounts which` reads a process environment with `ps -E`, which is the macOS form; elsewhere it answers `unknown`.
 
 <br/>
 
