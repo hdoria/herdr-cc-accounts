@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+
 import { problems } from "../scripts/check-package.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");

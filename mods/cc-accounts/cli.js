@@ -26,6 +26,7 @@ import { constants as osConstants, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
+
 import { ACCOUNT_NAME, DEFAULT_ACCOUNT as DEFAULT, nameProblem } from "./model.js";
 
 // What each entry of ~/.claude becomes inside an account. The single source of truth.

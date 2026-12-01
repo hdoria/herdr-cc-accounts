@@ -40,14 +40,14 @@ In this order, with no step skipped:
 2. **Rules for this stack**, above.
 3. **Where to put new code**:
 
-   | New code                                        | Where                                                                            |
-   | ----------------------------------------------- | -------------------------------------------------------------------------------- |
-   | A command or a rule of the CLI                  | `mods/cc-accounts/cli.js`                                                        |
-   | What the mod decides without touching Herdr     | `mods/cc-accounts/model.js` (pure functions, tested without Herdr)               |
-   | What the mod draws or runs in Herdr             | `mods/cc-accounts/main.js` (only draws and calls; the decisions belong in model) |
-   | The install, the key binding, the layout change | `install.sh`, `scripts/bind-key.mjs`, `scripts/place-layout.mjs`                 |
-   | An API of Herdr the mod starts to use           | `types/herdr.d.ts`                                                               |
-   | A test                                          | `test/<subject>.test.mjs`, next to the behavior it proves                        |
+   | New code | Where |
+   | --- | --- |
+   | A command or a rule of the CLI | `mods/cc-accounts/cli.js` |
+   | What the mod decides without touching Herdr | `mods/cc-accounts/model.js` (pure functions, tested without Herdr) |
+   | What the mod draws or runs in Herdr | `mods/cc-accounts/main.js` (only draws and calls; the decisions belong in model) |
+   | The install, the key binding, the layout change | `install.sh`, `scripts/bind-key.mjs`, `scripts/place-layout.mjs` |
+   | An API of Herdr the mod starts to use | `types/herdr.d.ts` |
+   | A test | `test/<subject>.test.mjs`, next to the behavior it proves |
 
    Everything the gallery copies lives in `mods/cc-accounts/`, and the folder must work on its own: no import may leave it, and the CLI, `cc-accounts`, is inside it.
 

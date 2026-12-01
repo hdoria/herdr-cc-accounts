@@ -28,12 +28,12 @@ An optional chip, 160 px wide, can sit in any bar: 26 px tall, `surface` backgro
 
 Every account is in one of four states, always written in words as well as in color. The second line of its row, under the name, reads:
 
-| State                  | When                                                  | Second line of the row                                                        |
-| ---------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `in use · N panes`     | a Claude process of this computer runs in the account | the e-mail (`not logged in` if there is none); the pane count is at the right |
-| `in use · needs login` | the same, but the account has no login                | `in use · needs login`, in `blocked`                                          |
-| `signed in`            | it has a login and no pane uses it                    | the e-mail                                                                    |
-| `needs login`          | it has no login and no pane uses it                   | the e-mail when the account has one, else `not logged in`                     |
+| State | When | Second line of the row |
+| --- | --- | --- |
+| `in use · N panes` | a Claude process of this computer runs in the account | the e-mail (`not logged in` if there is none); the pane count is at the right |
+| `in use · needs login` | the same, but the account has no login | `in use · needs login`, in `blocked` |
+| `signed in` | it has a login and no pane uses it | the e-mail |
+| `needs login` | it has no login and no pane uses it | the e-mail when the account has one, else `not logged in` |
 
 The four states sit in three sections: `in use · needs login` stays under `IN USE`.
 

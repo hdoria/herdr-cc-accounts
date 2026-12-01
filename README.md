@@ -6,18 +6,11 @@
 
 <br/>
 
-<a href="#install"><img src="https://img.shields.io/badge/install-from%20the%20gallery-17463F?style=for-the-badge" alt="Install from the Herdr gallery" /></a>
-<a href="https://herdr.dev/mods/hdoria/herdr-cc-accounts"><img src="https://img.shields.io/badge/Herdr.app-mod-18332E?style=for-the-badge" alt="Herdr.app mod" /></a>
-<a href="#requirements"><img src="https://img.shields.io/badge/macOS-18332E?style=for-the-badge&logo=apple&logoColor=79B9A5" alt="macOS" /></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18332E?style=for-the-badge" alt="MIT license" /></a>
-<a href="package.json"><img src="https://img.shields.io/badge/node-%E2%89%A522-18332E?style=for-the-badge&logo=nodedotjs&logoColor=79B9A5" alt="Node 22 or newer" /></a>
-<a href="https://github.com/hdoria/herdr-cc-accounts/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/hdoria/herdr-cc-accounts/ci.yml?branch=main&style=for-the-badge&label=CI&logo=githubactions&logoColor=79B9A5" alt="CI status" /></a>
+<a href="#install"><img src="https://img.shields.io/badge/install-from%20the%20gallery-17463F?style=for-the-badge" alt="Install from the Herdr gallery" /></a> <a href="https://herdr.dev/mods/hdoria/herdr-cc-accounts"><img src="https://img.shields.io/badge/Herdr.app-mod-18332E?style=for-the-badge" alt="Herdr.app mod" /></a> <a href="#requirements"><img src="https://img.shields.io/badge/macOS-18332E?style=for-the-badge&logo=apple&logoColor=79B9A5" alt="macOS" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18332E?style=for-the-badge" alt="MIT license" /></a> <a href="package.json"><img src="https://img.shields.io/badge/node-%E2%89%A522-18332E?style=for-the-badge&logo=nodedotjs&logoColor=79B9A5" alt="Node 22 or newer" /></a> <a href="https://github.com/hdoria/herdr-cc-accounts/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/hdoria/herdr-cc-accounts/ci.yml?branch=main&style=for-the-badge&label=CI&logo=githubactions&logoColor=79B9A5" alt="CI status" /></a>
 
 <br/><br/>
 
-**cc-accounts** runs several Claude Code accounts at once, each Herdr pane in the account you choose.<br/>
-Every extra account is a folder that Claude Code gets as its `CLAUDE_CONFIG_DIR`, so each process has its own account instead of one for the whole machine.<br/>
-A button in the tab bar opens a panel that shows which account each pane uses, and adds, logs in and removes accounts.
+**cc-accounts** runs several Claude Code accounts at once, each Herdr pane in the account you choose.<br/> Every extra account is a folder that Claude Code gets as its `CLAUDE_CONFIG_DIR`, so each process has its own account instead of one for the whole machine.<br/> A button in the tab bar opens a panel that shows which account each pane uses, and adds, logs in and removes accounts.
 
 </div>
 
@@ -33,16 +26,16 @@ The tools I found work at the same level. Some swap the global credential, so on
 
 ## Without and with cc-accounts
 
-| Without                                                                    | With cc-accounts                                                                                    |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `/login` in one pane changes the account of every pane                     | Each pane runs `cc-accounts run <name>`, which starts Claude with that account's folder             |
-| No way to tell which account a pane is on                                  | The tab-bar button shows the focused pane's account, and the panel lists the panes of each account  |
-| Logging out to reach another account                                       | Each account keeps its own login, in a Keychain item whose name carries a hash of its folder's path |
-| Skills, hooks and `settings.json` set up again for each account            | Symbolic links to `~/.claude`, so every account has the same ones                                   |
-| MCP servers added again in each account                                    | `mcpServers` and each project's trust and allowed tools are merged in from `~/.claude.json`         |
-| Separate `CLAUDE_CONFIG_DIR` folders split the history `--resume` searches | The history is linked too, so `--resume` finds a conversation started in any account                |
+| Without | With cc-accounts |
+| --- | --- |
+| `/login` in one pane changes the account of every pane | Each pane runs `cc-accounts run <name>`, which starts Claude with that account's folder |
+| No way to tell which account a pane is on | The tab-bar button shows the focused pane's account, and the panel lists the panes of each account |
+| Logging out to reach another account | Each account keeps its own login, in a Keychain item whose name carries a hash of its folder's path |
+| Skills, hooks and `settings.json` set up again for each account | Symbolic links to `~/.claude`, so every account has the same ones |
+| MCP servers added again in each account | `mcpServers` and each project's trust and allowed tools are merged in from `~/.claude.json` |
+| Separate `CLAUDE_CONFIG_DIR` folders split the history `--resume` searches | The history is linked too, so `--resume` finds a conversation started in any account |
 | Moving a conversation to another account means switching the whole machine | **Continue here in a fork** opens a pane that resumes it in the other account with `--fork-session` |
-| A deleted account folder leaves its login behind in the Keychain           | `cc-accounts remove` deletes the account's Keychain item, then its folder                           |
+| A deleted account folder leaves its login behind in the Keychain | `cc-accounts remove` deletes the account's Keychain item, then its folder |
 
 <br/>
 
@@ -268,15 +261,15 @@ When the focused pane has a live session, every other account that has a login s
 
 ### Commands
 
-| Command                                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cc-accounts ls [--json]`                                     | Lists the accounts with the logged-in email, whether there is a login and the folder. `--json` prints `{ "demo": false, "accounts": [{ name, dir, email, signedIn, divergent }] }`, where `divergent` lists the account's own content (see [What counts as the account's own content](#what-counts-as-the-accounts-own-content); the field kept the name the panel reads, and it still holds the `.divergent-*` files); `demo` is `true` only in demo mode.   |
-| `cc-accounts add <name>`                                      | Creates `~/.claude-accounts/<name>` and applies the sharing table. A name matches `^[a-z0-9][a-z0-9-]*$` and cannot be `default` or the configured default name.                                                                                                                                                                                                                                                                                              |
-| `cc-accounts remove <name> [--yes] [--expect-own=<name,...>]` | Deletes an account: its Keychain item first, then its folder. See [What `remove` does](#what-remove-does).                                                                                                                                                                                                                                                                                                                                                    |
-| `cc-accounts sync [<name>]`                                   | Reapplies links and state. With no name, every account. The second run prints `nothing to change`. It also warns when the shared `settings.json` sets `apiKeyHelper`, `env.ANTHROPIC_API_KEY` or `env.ANTHROPIC_AUTH_TOKEN`, since those apply to every account (names only, never values).                                                                                                                                                                   |
-| `cc-accounts run <name> [args...]`                            | Syncs, then opens `claude` in the account. Another pane already open in the same account may be writing its `.claude.json` at that moment, and the two can compete for it (the merge is re-checked once, see below). For the default account it removes `CLAUDE_CONFIG_DIR` from the environment. It relays signals and exits with Claude's exit code. A sync problem, such as an unreadable `~/.claude.json`, is a warning on stderr and Claude still opens. |
-| `cc-accounts which <pid> [<pid>...]`                          | Prints `<pid> <account>`, one line per pid and in the order given. The account is only ever a known account name or `unknown`. A pid that is not running prints `unknown`, after all lines are printed the exit code is 1.                                                                                                                                                                                                                                    |
-| `cc-accounts demo on\|off`                                    | Turns demo mode on or off.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Command | What it does |
+| --- | --- |
+| `cc-accounts ls [--json]` | Lists the accounts with the logged-in email, whether there is a login and the folder. `--json` prints `{ "demo": false, "accounts": [{ name, dir, email, signedIn, divergent }] }`, where `divergent` lists the account's own content (see [What counts as the account's own content](#what-counts-as-the-accounts-own-content); the field kept the name the panel reads, and it still holds the `.divergent-*` files); `demo` is `true` only in demo mode. |
+| `cc-accounts add <name>` | Creates `~/.claude-accounts/<name>` and applies the sharing table. A name matches `^[a-z0-9][a-z0-9-]*$` and cannot be `default` or the configured default name. |
+| `cc-accounts remove <name> [--yes] [--expect-own=<name,...>]` | Deletes an account: its Keychain item first, then its folder. See [What `remove` does](#what-remove-does). |
+| `cc-accounts sync [<name>]` | Reapplies links and state. With no name, every account. The second run prints `nothing to change`. It also warns when the shared `settings.json` sets `apiKeyHelper`, `env.ANTHROPIC_API_KEY` or `env.ANTHROPIC_AUTH_TOKEN`, since those apply to every account (names only, never values). |
+| `cc-accounts run <name> [args...]` | Syncs, then opens `claude` in the account. Another pane already open in the same account may be writing its `.claude.json` at that moment, and the two can compete for it (the merge is re-checked once, see below). For the default account it removes `CLAUDE_CONFIG_DIR` from the environment. It relays signals and exits with Claude's exit code. A sync problem, such as an unreadable `~/.claude.json`, is a warning on stderr and Claude still opens. |
+| `cc-accounts which <pid> [<pid>...]` | Prints `<pid> <account>`, one line per pid and in the order given. The account is only ever a known account name or `unknown`. A pid that is not running prints `unknown`, after all lines are printed the exit code is 1. |
+| `cc-accounts demo on\|off` | Turns demo mode on or off. |
 
 <br/>
 
@@ -374,12 +367,12 @@ Each topic below is closed by default. Open the one you need.
 
 Every account shows one of four states, always as text beside the color (three sections, since `in use · needs login` stays in `IN USE`):
 
-| State                  | Meaning                                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| `in use · N panes`     | At least one Herdr pane runs Claude in this account. Section `IN USE`.                         |
+| State | Meaning |
+| --- | --- |
+| `in use · N panes` | At least one Herdr pane runs Claude in this account. Section `IN USE`. |
 | `in use · needs login` | The same, but the account has no login (yet). It stays in `IN USE` and has no "Continue here". |
-| `signed in`            | The account has a login and no pane uses it now.                                               |
-| `needs login`          | The account exists, has no login and no pane.                                                  |
+| `signed in` | The account has a login and no pane uses it now. |
+| `needs login` | The account exists, has no login and no pane. |
 
 The check marks the account of the focused pane. A pane running Claude wins over the login: an account with a Claude open in it reads `in use` even if the login is still missing. The `Needs login` number counts every account without a login, in use or not.
 

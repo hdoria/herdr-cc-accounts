@@ -4,6 +4,7 @@
 // stdout: "present" (already bound to this action), "free" (check) or "written (backup at ...)".
 // Exit 3: the key is taken by another action, in any section.
 
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   constants,
@@ -15,7 +16,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { randomBytes } from "node:crypto";
 
 const MODIFIERS = ["ctrl", "alt", "shift", "cmd"];
 

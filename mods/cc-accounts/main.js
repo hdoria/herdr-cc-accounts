@@ -13,8 +13,8 @@
 /** @import { Cx, Element } from "gpui-kit" */
 /** @import { Account, AccountGroup, AccountStatus, FocusedClaude, PaneItem, Session, View as AccountsView } from "./model.js" */
 
-import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { View, div, svg } from "gpui-kit";
 import {
   exec,
   terminals,
@@ -35,6 +35,7 @@ import {
   shared,
   setShared,
 } from "herdr";
+
 import {
   ACCOUNT_NAME,
   ADD_POPUP_HEIGHT,

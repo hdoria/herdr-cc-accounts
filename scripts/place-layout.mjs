@@ -4,6 +4,7 @@
 // The layout is --file, else the one Herdr reports as shown (the "layout" key of <app>/shared.json).
 // Exit 1: nothing was written and the reason is on stderr. --dry-run prints the resulting JSON instead of writing.
 
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   constants,
@@ -16,11 +17,10 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { randomBytes } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const TOGGLE_ID = "cc-accounts-toggle";
 const PANEL_ID = "cc-accounts-panel";
