@@ -2,26 +2,30 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import { problems } from "../scripts/check-package.mjs";
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
+const { join } = path;
+
+const REPO = join(import.meta.dirname, "..");
 
 let root;
 let n = 0;
 
 // A copy of what the check reads, so a test can break it.
-function copy() {
-  const dir = join(root, `repo${n++}`);
+const copy = () => {
+  const dir = join(root, `repo${n}`);
+  n += 1;
   cpSync(join(REPO, "mods", "cc-accounts"), join(dir, "mods", "cc-accounts"), { recursive: true });
-  for (const file of ["keys.json", "RECIPE.md", "preview.png"]) cpSync(join(REPO, file), join(dir, file));
+  for (const file of ["keys.json", "RECIPE.md", "preview.png"]) {
+    cpSync(join(REPO, file), join(dir, file));
+  }
   return dir;
-}
+};
 
-const edit = (file, change) => writeFileSync(file, change(readFileSync(file, "utf8")));
+const edit = (file, change) => writeFileSync(file, change(readFileSync(file, "utf-8")));
 
 before(() => {
   root = mkdtempSync(join(tmpdir(), "cc-accounts-package-"));
@@ -59,7 +63,7 @@ describe("check-package", () => {
     const model = join(dir, "mods", "cc-accounts", "model.js");
     writeFileSync(
       model,
-      `import { x } from "../outside.js";\nimport { y } from "./nowhere.js";\n${readFileSync(model, "utf8")}`,
+      `import { x } from "../outside.js";\nimport { y } from "./nowhere.js";\n${readFileSync(model, "utf-8")}`,
     );
     const found = problems(dir);
     assert.ok(found.includes("model.js imports ../outside.js, which is not a file of the folder"), found.join("\n"));
@@ -97,13 +101,13 @@ describe("check-package", () => {
 
   test("the command prints ok and exits 0 here, and lists the problems and exits 1 on a broken copy", () => {
     const script = join(REPO, "scripts", "check-package.mjs");
-    const ok = spawnSync(process.execPath, [script], { encoding: "utf8" });
+    const ok = spawnSync(process.execPath, [script], { encoding: "utf-8" });
     assert.equal(ok.status, 0, ok.stderr);
-    assert.match(ok.stdout, /^ok: mods\/cc-accounts is self-contained/);
+    assert.match(ok.stdout, /^ok: mods\/cc-accounts is self-contained/u);
     const dir = copy();
     rmSync(join(dir, "mods", "cc-accounts", "mod.json"));
-    const bad = spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
+    const bad = spawnSync(process.execPath, [script, dir], { encoding: "utf-8" });
     assert.equal(bad.status, 1);
-    assert.match(bad.stderr, /mod\.json is missing/);
+    assert.match(bad.stderr, /mod\.json is missing/u);
   });
 });
