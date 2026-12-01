@@ -535,8 +535,10 @@ pnpm run lint
 pnpm run type-check
 pnpm run test:coverage
 pnpm run build
-herdr-app check mods/cc-accounts
+mod="$(mktemp -d)/cc-accounts" && cp -R mods/cc-accounts "$mod" && HOME="$(mktemp -d)" herdr-app check "$mod"
 ```
+
+`herdr-app check` runs on a copy because it writes `jsconfig.json` and `gpui-kit.d.ts` into the folder it checks, and a `jsconfig.json` in `mods/cc-accounts` changes what the type-aware lint reads.
 
 `pnpm test` runs the suite without the coverage threshold. `build` has nothing to compile, since Herdr loads the mod's JavaScript as it is: it checks that the folder the gallery copies is self-contained.
 

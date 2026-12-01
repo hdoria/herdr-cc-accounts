@@ -64,7 +64,7 @@ Never loosen a lint or type-check rule, disable a rule or add a suppression to m
 - A rule of the CLI is tested by running the CLI, with a temporary `HOME` and a stand-in `security` first on the `PATH`.
 - A rule of the mod is tested in `model.js` when it is pure, and in `test/mod-behavior.test.mjs` when it needs Herdr's calls. That test runs the mod's real source against recorded stand-ins.
 - `c8` instruments the files Node loads, so `main.js` is not in the coverage figure: `test/mod-behavior.test.mjs` runs its source as text against stand-ins. Do not read the threshold as proof that the mod's drawing is tested.
-- `herdr-app check mods/cc-accounts` is the proof that the mod loads in Herdr. Run it, with a throwaway `HOME`, after every change to the mod. `test/mod.test.mjs` does it when `herdr-app` is installed.
+- `herdr-app check` is the proof that the mod loads in Herdr. Run it after every change to the mod, on a copy of `mods/cc-accounts` and with a throwaway `HOME` (the command is below). `test/mod.test.mjs` does it when `herdr-app` is installed.
 
 ## Commits
 
@@ -106,10 +106,10 @@ pnpm run lint
 pnpm run type-check
 pnpm run test:coverage
 pnpm run build
-herdr-app check mods/cc-accounts
+mod="$(mktemp -d)/cc-accounts" && cp -R mods/cc-accounts "$mod" && HOME="$(mktemp -d)" herdr-app check "$mod"
 ```
 
-`herdr-app check` needs Herdr.app installed; run it with a throwaway `HOME` (`HOME=$(mktemp -d)`), because it writes under `HOME/Library/Application Support`.
+`herdr-app check` needs Herdr.app installed. It runs on a copy of the mod and with a throwaway `HOME` because it writes in two places: under `HOME/Library/Application Support`, and `jsconfig.json` and `gpui-kit.d.ts` into the folder it checks. A `jsconfig.json` left in `mods/cc-accounts` changes what the type-aware lint reads for every file there (no Node types, `strictNullChecks` off), and the lint then fails with errors that are not in the code. If one is there, delete both files.
 
 ### What the hook and the CI run (do not run it)
 
