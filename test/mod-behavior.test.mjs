@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import path from "node:path";
 import { beforeEach, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
-const MOD = join(dirname(fileURLToPath(import.meta.url)), "..", "mods", "cc-accounts");
+const { join } = path;
+
+const MOD = join(import.meta.dirname, "..", "mods", "cc-accounts");
 const CLI = "/app/mods/cc-accounts/cc-accounts";
-const SOURCE = readFileSync(join(MOD, "main.js"), "utf8");
+const SOURCE = readFileSync(join(MOD, "main.js"), "utf-8");
 const MODEL = await import(join(MOD, "model.js"));
 const SESSION = { id: "123e4567-e89b-12d3-a456-426614174000", cwd: "/work/it's $(a) `b`" };
 const DATA = "cc-accounts.data";
@@ -14,7 +16,9 @@ const LOCK = "cc-accounts.lock";
 
 // Loads the mod's real source with the herdr, gpui-kit and gpui-base modules replaced by recordings.
 // `store` stands for shared state and is common to every copy made from one world.
-function load(world) {
+const View = function View() {};
+
+const load = (world) => {
   const calls = { run: [], exec: [], openOverlay: [], closeOverlay: [] };
   const texts = [];
   // Every click and key handler the render hands out, with the id of the element it sits on.
@@ -23,14 +27,20 @@ function load(world) {
     let id = null;
     const self = new Proxy(
       (...args) => {
-        for (const a of args) if (typeof a === "string") texts.push(a);
+        for (const a of args) {
+          if (typeof a === "string") {
+            texts.push(a);
+          }
+        }
         return self;
       },
       {
         get: (_, key) => {
           if (key === "when") {
             return (cond, fn) => {
-              if (cond) fn(self);
+              if (cond) {
+                fn(self);
+              }
               return self;
             };
           }
@@ -62,14 +72,23 @@ function load(world) {
       text: "",
       focused: 0,
       value: () => input.text,
-      focus: () => input.focused++,
-      on: (event, fn) => ((on[event] ??= []).push(fn), true),
+      focus: () => {
+        input.focused += 1;
+      },
+      on: (event, fn) => {
+        (on[event] ??= []).push(fn);
+        return true;
+      },
       type(text, cx) {
         input.text = text;
-        for (const fn of on.change ?? []) fn({}, cx);
+        for (const fn of on.change ?? []) {
+          fn({}, cx);
+        }
       },
       submit(cx) {
-        for (const fn of on.submit ?? []) fn({}, cx);
+        for (const fn of on.submit ?? []) {
+          fn({}, cx);
+        }
       },
     };
     inputs.push(input);
@@ -77,13 +96,13 @@ function load(world) {
   };
   world.store ??= new Map();
   const stubs = {
-    "gpui-kit": { View: class {}, div: builder, svg: builder },
+    "gpui-kit": { View, div: builder, svg: builder },
     "gpui-base": { v_flex: builder, h_flex: builder, InputState: { new: makeInput }, Input: { new: builder } },
     "./model.js": MODEL,
     herdr: {
-      exec: async (...args) => {
+      exec: (...args) => {
         calls.exec.push(args);
-        return world.exec ? world.exec(...args) : { code: 1, stdout: "", stderr: "" };
+        return Promise.resolve(world.exec ? world.exec(...args) : { code: 1, stdout: "", stderr: "" });
       },
       layout: () => world.layout ?? null,
       terminals: () => world.terminals ?? [],
@@ -99,7 +118,7 @@ function load(world) {
       settings: () => ({}),
       home: () => "/home/test",
       appHome: () => "/app",
-      readTextFile: async () => null,
+      readTextFile: () => Promise.resolve(null),
       shared: (key) => world.store.get(key) ?? null,
       setShared: (key, value) => {
         world.store.set(key, value);
@@ -107,16 +126,16 @@ function load(world) {
       },
     },
   };
-  const source = SOURCE.replace(
-    /^import \{([^}]*)\} from "([^"]+)";$/gm,
-    (_, names, from) => `const {${names}} = stubs[${JSON.stringify(from)}];`,
-  ).replace("export default class", "return class");
+  const source = SOURCE.replaceAll(/^import \{(?<names>[^}]*)\} from "(?<from>[^"]+)";$/gmu, (...match) => {
+    const { names, from } = match.at(-1);
+    return `const {${names}} = stubs[${JSON.stringify(from)}];`;
+  }).replace("export default class", "return class");
   const storage = world.storage ?? { getItem: () => null, setItem() {} };
-  const Mod = new Function("stubs", "localStorage", source)(stubs, storage);
+  const Mod = vm.runInThisContext(`(function (stubs, localStorage) {${source}\n})`)(stubs, storage);
   const mod = Object.create(Mod.prototype);
   Object.assign(mod, { role: world.role ?? "menu", open: {} });
   return { mod, calls, texts, handlers, inputs };
-}
+};
 
 const listing = (extra = {}) => JSON.stringify({ demo: false, accounts, ...extra });
 const claude = (pid, address = "t1") => ({ address, foreground: { name: "claude", argv: ["claude"], pid } });
@@ -188,6 +207,74 @@ const cxFor = (extra = {}) => {
   };
   return { cx, pending, timers };
 };
+
+const layoutWith = (hidden) => ({
+  id: "root",
+  children: [{ id: "work", children: [{ id: "cc-accounts-panel", hidden }] }],
+});
+
+const stale = (extra = {}) =>
+  filled({
+    role: "menu",
+    props: { role: "menu", overlay: 3 },
+    layout: null,
+    ...extra,
+  });
+
+const age = (w) => w.store.set(DATA, { ...w.store.get(DATA), at: Date.now() - 120_000 });
+
+const demoStore = () =>
+  new Map([
+    [
+      DATA,
+      {
+        accounts: [
+          { name: "personal", signedIn: true },
+          { name: "client", signedIn: false },
+          { name: "work", signedIn: true },
+        ].map((a) => ({ ...a, email: `${a.name}@example.com` })),
+        demo: true,
+        cli: CLI,
+        byPid: {},
+        session: null,
+        focusPid: null,
+        error: null,
+        key: "41|41",
+        at: Date.now(),
+      },
+    ],
+  ]);
+
+const handler = (handlers, id, event = "on_click") => {
+  const found = handlers.find((h) => h.id === id && h.event === event);
+  assert.ok(found, `no ${event} handler on ${id}`);
+  return found.fn;
+};
+
+// exec for a world where `add` answers with `add(args)` and a later `ls` lists the new account too.
+const adding = (add) => (_command, args) => {
+  if (args[0] === "add") {
+    return Promise.resolve(add(args));
+  }
+  const list = [...accounts, { name: "newacct", dir: "/x/newacct", email: null, signedIn: false }];
+  return Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing({ accounts: list }) : "", stderr: "" });
+};
+
+const panelWorld = (extra = {}) =>
+  filled({ role: "panel", props: { role: "panel", overlay: 7 }, layout: layoutWith(false), ...extra });
+
+// Draws the mod now and returns only what this render wrote.
+const draw = (m) => {
+  const from = m.texts.length;
+  m.mod.render(cxFor().cx);
+  return m.texts.slice(from);
+};
+
+const ids = (m) => m.handlers.map((h) => h.id);
+
+const ok = () => ({ code: 0, stdout: "removed account spare\n", stderr: "" });
+
+const withForm = () => panelWorld({ props: { role: "panel", form: "open" } });
 
 describe("mod behavior", () => {
   let world;
@@ -270,11 +357,6 @@ describe("mod behavior", () => {
     assert.deepEqual(calls.openOverlay[1].props.role, "menu");
   });
 
-  const layoutWith = (hidden) => ({
-    id: "root",
-    children: [{ id: "work", children: [{ id: "cc-accounts-panel", hidden }] }],
-  });
-
   test("the toggle button flips the panel node by its id", () => {
     const { mod, calls } = load(world);
     mod.togglePanel();
@@ -285,7 +367,8 @@ describe("mod behavior", () => {
     world.role = "panel";
     world.terminals = [claude(41)];
     world.layout = layoutWith(true);
-    world.exec = async (_c, args) => ({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
+    world.exec = (_c, args) =>
+      Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
     const { mod, calls } = load(world);
     const { cx, pending } = cxFor();
     mod.sync(cx);
@@ -304,9 +387,11 @@ describe("mod behavior", () => {
   test("copies share one read: two copies, one `ls`, and the lock is released", async () => {
     world.terminals = [claude(41)];
     let ls = 0;
-    world.exec = async (_c, args) => {
-      if (args[0] === "ls") ls++;
-      return { code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" };
+    world.exec = (_c, args) => {
+      if (args[0] === "ls") {
+        ls += 1;
+      }
+      return Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
     };
     const a = load(world);
     const b = load(world);
@@ -332,7 +417,8 @@ describe("mod behavior", () => {
 
   test("a lock held by another copy blocks a read; an old lock does not", async () => {
     world.terminals = [claude(41)];
-    world.exec = async (_c, args) => ({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
+    world.exec = (_c, args) =>
+      Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
     world.store = new Map([[LOCK, { at: Date.now() }]]);
     const { mod, calls } = load(world);
     mod.role = "toggle";
@@ -340,7 +426,7 @@ describe("mod behavior", () => {
     mod.sync(cx);
     await Promise.all(pending);
     assert.deepEqual(calls.exec, []);
-    world.store.set(LOCK, { at: Date.now() - 60000 });
+    world.store.set(LOCK, { at: Date.now() - 60_000 });
     mod.sync(cx);
     await Promise.all(pending);
     assert.ok(calls.exec.length > 0);
@@ -348,11 +434,12 @@ describe("mod behavior", () => {
 
   test("a change of Claude panes lists the accounts again and asks `which` for every pane", async () => {
     world = filled({ role: "toggle", props: null });
-    world.exec = async (_c, args) => ({
-      code: 0,
-      stdout: args[0] === "ls" ? listing() : "41 work\n42 work\n43 busy\n44 default\n",
-      stderr: "",
-    });
+    world.exec = (_c, args) =>
+      Promise.resolve({
+        code: 0,
+        stdout: args[0] === "ls" ? listing() : "41 work\n42 work\n43 busy\n44 default\n",
+        stderr: "",
+      });
     world.terminals.push(claude(44, "t4"));
     const { mod, calls } = load(world);
     const { cx, pending } = cxFor();
@@ -367,24 +454,16 @@ describe("mod behavior", () => {
   });
 
   describe("a popup with no panel or button beside it", () => {
-    const stale = (extra = {}) =>
-      filled({
-        role: "menu",
-        props: { role: "menu", overlay: 3 },
-        layout: null,
-        ...extra,
-      });
-    const age = (w) => w.store.set(DATA, { ...w.store.get(DATA), at: Date.now() - 120000 });
-
     test("reads again when its data is old, so a new account shows at the next popup", async () => {
       world = stale();
       age(world);
       const fresh = [...accounts, { name: "added", dir: "/x/added", email: "added@example.com", signedIn: true }];
-      world.exec = async (_c, args) => ({
-        code: 0,
-        stdout: args[0] === "ls" ? listing({ accounts: fresh }) : "41 work\n42 work\n43 busy\n",
-        stderr: "",
-      });
+      world.exec = (_c, args) =>
+        Promise.resolve({
+          code: 0,
+          stdout: args[0] === "ls" ? listing({ accounts: fresh }) : "41 work\n42 work\n43 busy\n",
+          stderr: "",
+        });
       const { mod } = load(world);
       const { cx, pending } = cxFor();
       mod.sync(cx);
@@ -395,11 +474,12 @@ describe("mod behavior", () => {
     test("shows demo mode at the next popup after `demo on`", async () => {
       world = stale();
       age(world);
-      world.exec = async (_c, args) => ({
-        code: 0,
-        stdout: args[0] === "ls" ? listing({ demo: true }) : "",
-        stderr: "",
-      });
+      world.exec = (_c, args) =>
+        Promise.resolve({
+          code: 0,
+          stdout: args[0] === "ls" ? listing({ demo: true }) : "",
+          stderr: "",
+        });
       const { mod, calls } = load(world);
       const { cx, pending } = cxFor();
       mod.sync(cx);
@@ -421,9 +501,9 @@ describe("mod behavior", () => {
 
   test("no one-second timer: a copy that reads keeps only the 30 second timer, and the popup none", () => {
     for (const [role, expected] of [
-      ["toggle", [30000]],
-      ["panel", [30000]],
-      ["chip", [30000]],
+      ["toggle", [30_000]],
+      ["panel", [30_000]],
+      ["chip", [30_000]],
       ["menu", []],
     ]) {
       world.props = { role };
@@ -449,13 +529,15 @@ describe("mod behavior", () => {
     world.panes = ["t1", "t2", "t3", "t4"].map((terminal, i) => ({ pane: `p${i}`, terminal, tab: "tab1", cwd: "/w" }));
     world.spaces = [{ id: "s1", name: "my-app", machine: null, tabs: [{ id: "tab1", name: "claude" }] }];
     const asked = [];
-    world.exec = async (command, args) => {
-      if (command === CLI) asked.push(args);
-      return {
+    world.exec = (command, args) => {
+      if (command === CLI) {
+        asked.push(args);
+      }
+      return Promise.resolve({
         code: command === CLI && args[0] === "which" ? 1 : 0,
         stdout: { ls: listing(), which: "41 work\n42 work\n43 default\n" }[args[0]] ?? "",
         stderr: "",
-      };
+      });
     };
     const { mod } = load(world);
     mod.role = "toggle";
@@ -475,7 +557,7 @@ describe("mod behavior", () => {
 
   test("an `ls` that fails is shown as an error and read again later, not in a loop", async () => {
     world.terminals = [claude(41)];
-    world.exec = async () => ({ code: 127, stdout: "", stderr: "cc-accounts: not found" });
+    world.exec = () => Promise.resolve({ code: 127, stdout: "", stderr: "cc-accounts: not found" });
     const { mod, calls } = load(world);
     mod.role = "toggle";
     const { cx, pending } = cxFor();
@@ -511,10 +593,13 @@ describe("mod behavior", () => {
       "New tab",
       "Continue here in a fork",
       "Add account",
-    ])
+    ]) {
       assert.ok(texts.includes(word), `${word} missing from ${JSON.stringify(texts)}`);
+    }
     // The numbers: 5 accounts, 2 in use, 3 panes, 2 without a login.
-    for (const n of ["5", "2", "3"]) assert.ok(texts.includes(n), n);
+    for (const n of ["5", "2", "3"]) {
+      assert.ok(texts.includes(n), n);
+    }
     // Log in on the two accounts without login, Continue on the three others but the focused one.
     assert.equal(texts.filter((x) => x === "Open a tab and run /login").length, 2);
     assert.equal(texts.filter((x) => x === "Continue here in a fork").length, 2);
@@ -560,7 +645,11 @@ describe("mod behavior", () => {
     assert.equal(first.mod.isOpen("spare", false), false);
     assert.equal(first.mod.isOpen("spare", true), true);
     let notified = 0;
-    first.mod.toggleOpen("work", true, { notify: () => notified++ });
+    first.mod.toggleOpen("work", true, {
+      notify: () => {
+        notified += 1;
+      },
+    });
     assert.equal(first.mod.isOpen("work", true), true);
     assert.deepEqual(saved, [["cc-accounts.open", JSON.stringify({ work: true, busy: true })]]);
     assert.equal(notified, 1);
@@ -633,28 +722,6 @@ describe("mod behavior", () => {
   });
 
   describe("demo mode", () => {
-    const demoStore = () =>
-      new Map([
-        [
-          DATA,
-          {
-            accounts: [
-              { name: "personal", signedIn: true },
-              { name: "client", signedIn: false },
-              { name: "work", signedIn: true },
-            ].map((a) => ({ ...a, email: `${a.name}@example.com` })),
-            demo: true,
-            cli: CLI,
-            byPid: {},
-            session: null,
-            focusPid: null,
-            error: null,
-            key: "41|41",
-            at: Date.now(),
-          },
-        ],
-      ]);
-
     test("the panel draws the sample panes, never the real spaces, folders or accounts", () => {
       world = { ...live(), role: "panel", props: null, layout: layoutWith(false), store: demoStore() };
       const { mod, texts } = load(world);
@@ -673,8 +740,9 @@ describe("mod behavior", () => {
       ]) {
         assert.ok(texts.includes(word), `${word} missing from ${drawn}`);
       }
-      for (const real of ["my-app", "claude-accounts", "main@example.com", "/work", "site"])
+      for (const real of ["my-app", "claude-accounts", "main@example.com", "/work", "site"]) {
         assert.ok(!drawn.includes(real), `${real} leaked into ${drawn}`);
+      }
     });
 
     test("clicks do nothing: no tab, no fork, no jump to a pane", () => {
@@ -689,12 +757,18 @@ describe("mod behavior", () => {
     });
 
     test("a read in demo mode runs `ls` only: no `which`, no session lookup, and no pid is stored", async () => {
-      world = { ...live(), role: "toggle", props: null, layout: layoutWith(false) };
-      world.exec = async (_c, args) => ({
-        code: 0,
-        stdout: args[0] === "ls" ? listing({ demo: true }) : "41 work\n",
-        stderr: "",
-      });
+      world = {
+        ...live(),
+        role: "toggle",
+        props: null,
+        layout: layoutWith(false),
+        exec: (_c, args) =>
+          Promise.resolve({
+            code: 0,
+            stdout: args[0] === "ls" ? listing({ demo: true }) : "41 work\n",
+            stderr: "",
+          }),
+      };
       const { mod, calls } = load(world);
       const { cx, pending } = cxFor();
       mod.sync(cx);
@@ -713,9 +787,11 @@ describe("mod behavior", () => {
 
   test("the CLI that answered is the one `run` uses, and a copy under another name falls back to the PATH", async () => {
     world.terminals = [claude(41)];
-    world.exec = async (command, args) => {
-      if (command === CLI) throw new Error("spawn ENOENT");
-      return { code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" };
+    world.exec = (command, args) => {
+      if (command === CLI) {
+        return Promise.reject(new Error("spawn ENOENT"));
+      }
+      return Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
     };
     const { mod, calls } = load(world);
     mod.role = "toggle";
@@ -733,9 +809,7 @@ describe("mod behavior", () => {
 
   test("when no copy of the CLI can start the error says so and the next read tries both again", async () => {
     world.terminals = [claude(41)];
-    world.exec = async () => {
-      throw new Error("spawn ENOENT");
-    };
+    world.exec = () => Promise.reject(new Error("spawn ENOENT"));
     const { mod } = load(world);
     mod.role = "toggle";
     const { cx, pending } = cxFor();
@@ -746,27 +820,6 @@ describe("mod behavior", () => {
     assert.equal(data.cli, null);
   });
   describe("add account", () => {
-    const handler = (handlers, id, event = "on_click") => {
-      const found = handlers.find((h) => h.id === id && h.event === event);
-      assert.ok(found, `no ${event} handler on ${id}`);
-      return found.fn;
-    };
-    // exec for a world where `add` answers with `add(args)` and a later `ls` lists the new account too.
-    const adding = (add) => async (_command, args) => {
-      if (args[0] === "add") return add(args);
-      const list = [...accounts, { name: "newacct", dir: "/x/newacct", email: null, signedIn: false }];
-      return { code: 0, stdout: args[0] === "ls" ? listing({ accounts: list }) : "", stderr: "" };
-    };
-    const panelWorld = (extra = {}) =>
-      filled({ role: "panel", props: { role: "panel", overlay: 7 }, layout: layoutWith(false), ...extra });
-    const withForm = () => panelWorld({ props: { role: "panel", form: "open" } });
-    // Draws the mod now and returns only what this render wrote.
-    const draw = (m) => {
-      const from = m.texts.length;
-      m.mod.render(cxFor().cx);
-      return m.texts.slice(from);
-    };
-
     test("the header +, the footer button and the popup item all open the form, with the keyboard on the name box", () => {
       world = panelWorld();
       const m = load(world);
@@ -781,7 +834,7 @@ describe("mod behavior", () => {
       assert.ok(m.inputs[0].focused > 0, "the name box was not focused");
       assert.ok(draw(m).includes("NEW ACCOUNT"));
       // A second click does not make a second box; it takes the keyboard back to the first.
-      const focused = m.inputs[0].focused;
+      const [{ focused }] = m.inputs;
       handler(m.handlers, "add-account")({}, cx);
       assert.equal(m.inputs.length, 1);
       assert.ok(m.inputs[0].focused > focused);
@@ -818,9 +871,12 @@ describe("mod behavior", () => {
       ];
       for (const [typed, message] of cases) {
         input.type(typed, cx);
-        const shown = draw(m).filter((t) => /invalid name|reserved|already exists/.test(t));
-        if (message === null) assert.deepEqual(shown, [], typed);
-        else assert.ok(shown.length === 1 && shown[0].startsWith(message), `${typed}: ${JSON.stringify(shown)}`);
+        const shown = draw(m).filter((t) => /invalid name|reserved|already exists/u.test(t));
+        if (message === null) {
+          assert.deepEqual(shown, [], typed);
+        } else {
+          assert.ok(shown.length === 1 && shown[0].startsWith(message), `${typed}: ${JSON.stringify(shown)}`);
+        }
       }
     });
 
@@ -894,9 +950,7 @@ describe("mod behavior", () => {
 
     test("an `add` that cannot start says cc-accounts is not on PATH", async () => {
       world = withForm();
-      world.exec = async () => {
-        throw new Error("spawn ENOENT");
-      };
+      world.exec = () => Promise.reject(new Error("spawn ENOENT"));
       const m = load(world);
       const { cx, pending } = cxFor();
       m.mod.init({}, cx);
@@ -979,36 +1033,26 @@ describe("mod behavior", () => {
   });
 
   describe("remove account", () => {
-    const handler = (handlers, id, event = "on_click") => {
-      const found = handlers.find((h) => h.id === id && h.event === event);
-      assert.ok(found, `no ${event} handler on ${id}`);
-      return found.fn;
-    };
-    const ids = (m) => m.handlers.map((h) => h.id);
-    const draw = (m) => {
-      const from = m.texts.length;
-      m.mod.render(cxFor().cx);
-      return m.texts.slice(from);
-    };
-    const panelWorld = (extra = {}) =>
-      filled({ role: "panel", props: { role: "panel", overlay: 7 }, layout: layoutWith(false), ...extra });
     const KEPT = "settings.json.divergent-1700000000-4242-0a1b2c";
     // `ls` lists `list`, `which` answers for the three panes and `remove` answers with `answer(args)`; a
     // successful remove takes the account off the list that later reads see.
     const serving = (answer, list = accounts) => {
       let current = list;
-      const exec = async (_command, args) => {
+      const exec = (_command, args) => {
         if (args[0] === "remove") {
           const r = answer(args);
-          if (r.code === 0) current = current.filter((a) => a.name !== args[1]);
-          return r;
+          if (r.code === 0) {
+            current = current.filter((a) => a.name !== args[1]);
+          }
+          return Promise.resolve(r);
         }
-        if (args[0] === "which") return { code: 0, stdout: "41 work\n42 work\n43 busy\n", stderr: "" };
-        return { code: 0, stdout: listing({ accounts: current }), stderr: "" };
+        if (args[0] === "which") {
+          return Promise.resolve({ code: 0, stdout: "41 work\n42 work\n43 busy\n", stderr: "" });
+        }
+        return Promise.resolve({ code: 0, stdout: listing({ accounts: current }), stderr: "" });
       };
       return exec;
     };
-    const ok = () => ({ code: 0, stdout: "removed account spare\n", stderr: "" });
     const withKept = accounts.map((a) => (a.name === "spare" ? { ...a, divergent: [KEPT] } : a));
 
     test("the trash icon is only on accounts that have a folder and no pane, and only in the panel", () => {
@@ -1082,7 +1126,7 @@ describe("mod behavior", () => {
         cli.map(([, args]) => args[0]),
         ["ls", "which", "remove", "ls", "which"],
       );
-      assert.deepEqual(cli[2], [CLI, ["remove", "spare", "--yes", "--expect-own="], { timeout: 120000 }]);
+      assert.deepEqual(cli[2], [CLI, ["remove", "spare", "--yes", "--expect-own="], { timeout: 120_000 }]);
       assert.ok(!world.store.get(DATA).accounts.some((a) => a.name === "spare"));
       assert.equal(m.mod.removal, null);
       assert.deepEqual(m.calls.run, []);
@@ -1109,9 +1153,7 @@ describe("mod behavior", () => {
 
     test("a CLI that cannot start says cc-accounts is not on PATH", async () => {
       world = panelWorld();
-      world.exec = async () => {
-        throw new Error("spawn ENOENT");
-      };
+      world.exec = () => Promise.reject(new Error("spawn ENOENT"));
       const m = load(world);
       const { cx, pending } = cxFor();
       draw(m);
@@ -1184,11 +1226,12 @@ describe("mod behavior", () => {
 
     test("a demo flag that shows up in the read before the removal stops it", async () => {
       world = panelWorld();
-      world.exec = async (_command, args) => ({
-        code: 0,
-        stdout: args[0] === "ls" ? listing({ demo: true }) : "41 work\n",
-        stderr: "",
-      });
+      world.exec = (_command, args) =>
+        Promise.resolve({
+          code: 0,
+          stdout: args[0] === "ls" ? listing({ demo: true }) : "41 work\n",
+          stderr: "",
+        });
       const m = load(world);
       const { cx, pending } = cxFor();
       draw(m);
