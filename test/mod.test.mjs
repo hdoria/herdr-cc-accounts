@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 
-const MOD = join(dirname(fileURLToPath(import.meta.url)), "..", "mods", "cc-accounts");
-const hasHerdr = spawnSync("herdr-app", ["--version"], { encoding: "utf8" }).status === 0;
+const { join } = path;
+
+const MOD = join(import.meta.dirname, "..", "mods", "cc-accounts");
+const hasHerdr = spawnSync("herdr-app", ["--version"], { encoding: "utf-8" }).status === 0;
 
 // herdr-app check writes under $HOME/Library/Application Support, so it gets a throwaway HOME. It runs the
 // mod once and needs nothing else from the real one (verified: it passes with an empty HOME).
@@ -27,11 +28,12 @@ let root;
 let n = 0;
 
 // herdr-app check cannot pass props to a mod, so each case checks a copy whose props() returns fixed values.
-function check(props) {
-  const dir = join(root, `mod${n++}`);
+const check = (props) => {
+  const dir = join(root, `mod${n}`);
+  n += 1;
   cpSync(MOD, dir, { recursive: true });
   const file = join(dir, "main.js");
-  const source = readFileSync(file, "utf8");
+  const source = readFileSync(file, "utf-8");
   assert.ok(source.includes("props()"), "the mod no longer calls props()");
   writeFileSync(
     file,
@@ -39,10 +41,10 @@ function check(props) {
   );
   const r = spawnSync("herdr-app", ["check", dir], {
     env: herdrEnv(),
-    encoding: "utf8",
+    encoding: "utf-8",
   });
   return { code: r.status, out: r.stdout + r.stderr };
-}
+};
 
 before(() => {
   root = mkdtempSync(join(tmpdir(), "cc-accounts-mod-"));
@@ -50,22 +52,22 @@ before(() => {
 });
 after(() => rmSync(root, { recursive: true, force: true }));
 
+const fixed = (role, extra = {}) => ({
+  role,
+  accounts: ACCOUNTS,
+  current: "default",
+  session: SESSION,
+  counts: COUNTS,
+  error: null,
+  ...extra,
+});
+
 describe("mod", { skip: !hasHerdr && "herdr-app is not installed" }, () => {
   test("the mod as shipped passes herdr-app check", () => {
     const dir = join(root, "shipped");
     cpSync(MOD, dir, { recursive: true });
-    const r = spawnSync("herdr-app", ["check", dir], { env: herdrEnv(), encoding: "utf8" });
+    const r = spawnSync("herdr-app", ["check", dir], { env: herdrEnv(), encoding: "utf-8" });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-  });
-
-  const fixed = (role, extra = {}) => ({
-    role,
-    accounts: ACCOUNTS,
-    current: "default",
-    session: SESSION,
-    counts: COUNTS,
-    error: null,
-    ...extra,
   });
 
   test("the chip role renders with and without an account, and when the CLI failed", () => {
@@ -155,16 +157,16 @@ describe("mod", { skip: !hasHerdr && "herdr-app is not installed" }, () => {
       "cc-accounts",
       "mod.json",
       ...["users", "plus", "fork", "log-in", "info", "close", "check", "chevron-right", "chevron-down", "trash"].map(
-        (n) => `icons/${n}.svg`,
+        (icon) => `icons/${icon}.svg`,
       ),
     ]) {
       assert.ok(existsSync(join(MOD, file)), file);
     }
     for (const svg of readdirSync(join(MOD, "icons"))) {
-      const text = readFileSync(join(MOD, "icons", svg), "utf8");
-      assert.match(text, /viewBox="0 0 24 24"/);
-      assert.match(text, /stroke-width="1.5"/);
-      assert.match(text, /stroke="currentColor"/);
+      const text = readFileSync(join(MOD, "icons", svg), "utf-8");
+      assert.match(text, /viewBox="0 0 24 24"/u);
+      assert.match(text, /stroke-width="1.5"/u);
+      assert.match(text, /stroke="currentColor"/u);
     }
   });
 });
