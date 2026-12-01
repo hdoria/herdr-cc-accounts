@@ -6,19 +6,19 @@ templates:
   pmx: pnpm exec
 
 pre-commit:
-  # ESLint and Prettier can write the same file, so they run one after the other, ESLint first.
-  # `priority` fixes the order; without it lefthook sorts the commands by name.
+  # Oxlint checks and Oxfmt writes. They run one after the other, the linter first, so a commit that fails the
+  # lint is not reformatted. `priority` fixes the order; without it lefthook sorts the commands by name.
+  # Oxlint does not fix on commit: its autofixes have produced wrong code, and they are reviewed by hand.
   parallel: false
   commands:
-    eslint:
+    oxlint:
       priority: 1
       glob: "*.{ts,mts,cts,js,mjs,cjs}"
-      run: "{pmx} eslint {staged_files} --max-warnings 0 --no-warn-ignored --fix"
-      stage_fixed: true
-    prettier:
+      run: "{pmx} oxlint --max-warnings 0 {staged_files}"
+    oxfmt:
       priority: 2
-      glob: "*.{ts,mts,cts,js,mjs,cjs,json,md,yml,yaml}"
-      run: "{pmx} prettier --write {staged_files}"
+      glob: "*.{ts,mts,cts,js,mjs,cjs,json,md,yml,yaml,html,css}"
+      run: "{pmx} oxfmt --write --no-error-on-unmatched-pattern {staged_files}"
       stage_fixed: true
 
 # What blocks a merge runs in the CI, on every pull request:
