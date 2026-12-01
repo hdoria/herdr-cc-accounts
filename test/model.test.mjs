@@ -37,8 +37,9 @@ describe("claudePid", () => {
       fg("2.1.330", ["claude"]),
       fg("node", ["node", "/x/bin/cc-accounts", "run", "work"]),
       fg("node", ["node", "/x/cc-accounts", "run", "work", "--resume", "abc"]),
-    ])
+    ]) {
       assert.equal(claudePid(t), 41, JSON.stringify(t));
+    }
   });
 
   test("a program that only mentions claude or cc-accounts in its arguments is not Claude", () => {
@@ -50,8 +51,9 @@ describe("claudePid", () => {
       fg("node", ["node", "/x/bin/not-cc-accounts", "run", "work"]),
       fg("zsh", ["-zsh"]),
       fg("grep", ["grep", "claude", "run"]),
-    ])
+    ]) {
       assert.equal(claudePid(t), null, JSON.stringify(t));
+    }
   });
 
   test("a terminal without a foreground pid, or one whose Claude already exited, is not Claude", () => {
@@ -118,8 +120,10 @@ describe("account state and grouping", () => {
     const slots = new Set(
       ["default", "work", "spare", "personal", "client-a", "client-b", "a", "b", "c", "d", "e", "f"].map(avatarSlot),
     );
-    for (const slot of slots) assert.ok(slot >= 1 && slot <= 6);
-    assert.ok(slots.size >= 3, [...slots].join());
+    for (const slot of slots) {
+      assert.ok(slot >= 1 && slot <= 6);
+    }
+    assert.ok(slots.size >= 3, [...slots].join(","));
   });
 
   test("the popup height grows with the accounts and stops at the cap", () => {
@@ -137,10 +141,10 @@ describe("account state and grouping", () => {
     const key = readKey(41, [43, 41]);
     assert.equal(key, "41|41,43");
     const data = { key, at: 1000 };
-    assert.equal(readDue(null, key, 1000, 30000), true);
-    assert.equal(readDue(data, key, 2000, 30000), false);
-    assert.equal(readDue(data, readKey(41, [41]), 2000, 30000), true);
-    assert.equal(readDue(data, key, 40000, 30000), true);
+    assert.equal(readDue(null, key, 1000, 30_000), true);
+    assert.equal(readDue(data, key, 2000, 30_000), false);
+    assert.equal(readDue(data, readKey(41, [41]), 2000, 30_000), true);
+    assert.equal(readDue(data, key, 40_000, 30_000), true);
   });
 });
 
@@ -175,7 +179,7 @@ describe("which panes use which account", () => {
 
   test("panes are grouped by account with space, tab, folder or title, status and the focused mark", () => {
     const got = accountPanes({ terminals, panes, spaces, byPid, focus: { pane: "p1", terminal: "t1" } });
-    assert.deepEqual(Object.keys(got).sort(), ["default", "work"]);
+    assert.deepEqual(Object.keys(got).toSorted(), ["default", "work"]);
     assert.deepEqual(
       got.work.map((i) => [i.pane, i.where, i.detail, i.status, i.focused]),
       [
@@ -208,7 +212,9 @@ describe("which panes use which account", () => {
     const state = { terminals, panes, spaces, byPid, focus: null };
     assert.deepEqual(countPanes(state), { work: 2, default: 1 });
     const listed = accountPanes(state);
-    for (const [name, n] of Object.entries(countPanes(state))) assert.equal(listed[name].length, n);
+    for (const [name, n] of Object.entries(countPanes(state))) {
+      assert.equal(listed[name].length, n);
+    }
     const orphan = { address: "t7", foreground: { name: "claude", argv: ["claude"], pid: 47 } };
     assert.deepEqual(countPanes({ ...state, terminals: [...terminals, orphan], byPid: { ...byPid, 47: "default" } }), {
       work: 2,
@@ -254,8 +260,9 @@ describe("the CLI the mod runs", () => {
     assert.deepEqual(parseListing(JSON.stringify({ demo: false, accounts })).demo, false);
     assert.deepEqual(parseListing(JSON.stringify(accounts)), { demo: false, accounts: [accounts[0]] });
     assert.deepEqual(parseListing(JSON.stringify({ accounts: [] })), { demo: false, accounts: [] });
-    for (const bad of ["{}", "null", '{"accounts":"x"}'])
-      assert.throws(() => parseListing(bad), /not a list of accounts/);
+    for (const bad of ["{}", "null", '{"accounts":"x"}']) {
+      assert.throws(() => parseListing(bad), /not a list of accounts/u);
+    }
     assert.throws(() => parseListing("not json"));
   });
 });
@@ -286,16 +293,18 @@ describe("demoView", () => {
 
   test("it carries only invented data: no home folder, no real path, a session of nil ids", () => {
     const text = JSON.stringify(demoView(accounts));
-    assert.ok(!/\/Users\/|\/home\/(?!demo\/)/.test(text), text);
-    assert.match(demoView(accounts).session.id, /^0{8}-0{4}-4000-8000-0{12}$/);
+    assert.ok(!/\/Users\/|\/home\/(?!demo\/)/u.test(text), text);
+    assert.match(demoView(accounts).session.id, /^0{8}-0{4}-4000-8000-0{12}$/u);
   });
 });
 
 describe("nameProblem", () => {
   test("a valid name has no problem, and the three rules each have their own words", () => {
-    for (const name of ["work", "2-work", "a", "x-y-z"]) assert.equal(nameProblem(name), null, name);
+    for (const name of ["work", "2-work", "a", "x-y-z"]) {
+      assert.equal(nameProblem(name), null, name);
+    }
     for (const name of ["", "Work", "a b", "a_b", "-work", "../x", "work\n"]) {
-      assert.match(nameProblem(name) ?? "", /^invalid name ".*": use lowercase letters, digits and hyphens/s, name);
+      assert.match(nameProblem(name) ?? "", /^invalid name ".*": use lowercase letters, digits and hyphens/su, name);
     }
     assert.equal(
       nameProblem("default", { reserved: ["default"] }),
@@ -311,11 +320,11 @@ describe("nameProblem", () => {
       { name: "work", dir: "/x/work" },
     ];
     assert.equal(newAccountProblem("fresh", listed), null);
-    assert.match(newAccountProblem("default", listed) ?? "", /reserved/);
-    assert.match(newAccountProblem("personal", listed) ?? "", /reserved/);
-    assert.match(newAccountProblem("work", listed) ?? "", /already exists/);
-    assert.match(newAccountProblem("Fresh", listed) ?? "", /^invalid name/);
-    assert.match(newAccountProblem("default", []) ?? "", /reserved/);
+    assert.match(newAccountProblem("default", listed) ?? "", /reserved/u);
+    assert.match(newAccountProblem("personal", listed) ?? "", /reserved/u);
+    assert.match(newAccountProblem("work", listed) ?? "", /already exists/u);
+    assert.match(newAccountProblem("Fresh", listed) ?? "", /^invalid name/u);
+    assert.match(newAccountProblem("default", []) ?? "", /reserved/u);
   });
 });
 
