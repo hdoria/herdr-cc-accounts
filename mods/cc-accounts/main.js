@@ -1577,7 +1577,10 @@ export default class ClaudeCodeAccounts extends View {
           .min_h(0)
           .pb(8)
           .overflow_y_scroll()
-          .children([...(this.form ? [this.addForm(t, v)] : []), ...this.sections(t, v, true)]),
+          .children([
+            ...(this.form === null || this.form === undefined ? [] : [this.addForm(t, v)]),
+            ...this.sections(t, v, true),
+          ]),
       )
       .when(Boolean(v.error), (el) => el.child(errorLine(t, v)))
       .child(
