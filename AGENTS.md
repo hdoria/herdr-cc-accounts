@@ -116,8 +116,8 @@ herdr-app check mods/cc-accounts
 The hook (`lefthook.yml`) and the CI (`.github/workflows/ci.yml`) already run what follows. It is here so you know what blocks a commit or a pull request. Do not run the ones that format or write files.
 
 ```text
-pnpm exec eslint --max-warnings 0 --fix
-pnpm exec prettier --write
+pnpm exec oxlint --max-warnings 0
+pnpm exec oxfmt --write
 pnpm exec commitlint --edit
 ```
 
@@ -153,13 +153,13 @@ docs/panel.png      the demo-mode screenshot of the panel, used by the README an
 
 Each is a rule this project does not follow, with the decision on record. A divergence with no entry here is a bug.
 
-The review date, 2027-05-23, was chosen by the agent that set the project up (six months after the decision). It is not a date Hugo gave. Every entry below was decided or confirmed by Hugo on 2026-11-23.
+The review dates were chosen by the agents that set them (six months after the decision). They are not dates Hugo gave. Every entry below was decided or confirmed by Hugo on the date it names.
 
 - **TypeScript `strict`:** the code is JavaScript checked by `tsc --noEmit --checkJs` with JSDoc types, `strict` on. Reason: Herdr loads `main.js` as it is, with no build step, and the mod's API is declared for JavaScript. `tsconfig.mod.json` turns `strictNullChecks` off for the mod, as Herdr's own `jsconfig.json` does, because a view assigns its state in `init()`. Decided on 2026-11-23 by Hugo. Review on 2027-05-23.
 - **`build` produces no artifact:** `pnpm run build` runs `scripts/check-package.mjs`, which checks that `mods/cc-accounts/` is self-contained (files, imports, the CLI's executable bit, icons, `RECIPE.md`). Reason: there is nothing to compile, and the folder the gallery copies is the artifact. Decided on 2026-11-23 by Hugo. Review on 2027-05-23.
 - **`node:test` instead of Vitest, with c8 for the threshold:** the runner ships with Node, so the project has no test dependency at run time and none that reaches users. `c8` checks the 70% threshold on statements, branches, functions and lines, which the runner's own coverage flags do not cover for statements. Decided on 2026-11-23 by Hugo. Review on 2027-05-23.
 - **Own CI workflow:** the standard's reusable workflows live in a private repository, which a public one cannot call. `.github/workflows/ci.yml` runs the same scripts under the same check names (`commits`, `lint`, `test`), with the `test` job on `macos-latest` and a matrix of Node 22 and 24, so its checks are named `test (node 22)` and `test (node 24)`. Decided on 2026-11-23 by Hugo. Review on 2027-05-23.
-- **Lint scope:** ESLint uses `typescript-eslint`'s `recommended` set and the two typed rules `no-floating-promises` and `no-misused-promises` on the code that ships, instead of `recommendedTypeChecked`. Reason: in JavaScript with JSDoc, the `no-unsafe-*` rules fire on every `JSON.parse` and every Herdr call whose result the declarations leave open. The test files are left out of the typed rules because `node:test`'s `test()` and `describe()` return promises the runner settles. Proposed by the agent that set up the project and confirmed by Hugo on 2026-11-23. Review on 2027-05-23.
+- **Lint scope:** Oxlint with Ultracite's `core` preset and type-aware rules (`oxlint-tsgolint`), and Oxfmt with Ultracite's settings, in place of ESLint and Prettier, as in the Popcode web fleet since 2026-11-30. Two exceptions, both in `oxlint.config.ts`: the `no-unsafe-*` rules (`argument`, `assignment`, `call`, `member-access`, `return`) stay off, because in JavaScript with JSDoc they fire on every `JSON.parse` and every Herdr call whose result the declarations leave open; and the tests are left out of the type-aware rules, because they are in no tsconfig and every value they hold reads as an error type. Files without an extension, such as the CLI's entry point `mods/cc-accounts/cc-accounts`, are not linted or formatted. The ESLint setup of 2026-11-23 had the same two exceptions. Decided by Hugo on 2026-12-01. Review on 2027-06-01.
 - **The tests are not type-checked:** `tsc` reads the code that ships and the scripts, not `test/`. Reason: the tests stand in for Herdr's runtime with deliberately partial objects. They are linted and formatted like the rest. Proposed by the agent that set up the project and confirmed by Hugo on 2026-11-23. Review on 2027-05-23.
 - **No service layer:** the stack's rules on `createApp`, configuration validation at startup, a JSON logger, `problem+json` and `SIGTERM` do not apply, because this is a command and a mod. Proposed by the agent that set up the project and confirmed by Hugo on 2026-11-23. Review on 2027-05-23.
 - **Common sections rewritten in English:** the sections the standard shares between projects (rules for the stack, architecture profile, code standards, commits, commands) are written in English here, not copied in the standard's language. Reason: the repository is public and its readers and contributors may not read Portuguese. The title "Registered divergences (Divergências registradas)" keeps the standard's own name. Proposed by the agent that set up the project and confirmed by Hugo on 2026-11-23. Review on 2027-05-23.
