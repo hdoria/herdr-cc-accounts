@@ -85,6 +85,25 @@ export default defineConfig({
       globals: { localStorage: "readonly" },
     },
     {
+      files: ["mods/cc-accounts/main.js"],
+      rules: {
+        // Herdr's cx.timer.every(ms, callback) is a timer, not Array#every, so there is no thisArg to drop.
+        "unicorn/no-array-method-this-argument": "off",
+        // Methods of the view that read no `this`: the view calls them on itself, and the tests, which stand in
+        // for Herdr, call them on the instance.
+        "class-methods-use-this": [
+          "error",
+          { exceptMethods: ["focus", "demo", "togglePanel", "openPopup", "loadOpen"] },
+        ],
+      },
+    },
+    {
+      // avatarSlot is an FNV-1a hash: it needs XOR and an unsigned shift, and a different hash would change the
+      // color of every existing account.
+      files: ["mods/cc-accounts/model.js"],
+      rules: { "no-bitwise": ["error", { allow: ["^=", ">>>"] }] },
+    },
+    {
       // The tests are in no tsconfig (they stand in for Herdr with partial objects), so every value they hold
       // reads as an error type. Decision of 2026-11-23 in AGENTS.md.
       files: ["test/**"],
