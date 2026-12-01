@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1280px;
+        height: 800px;
+        overflow: hidden;
+      }
+      body {
+        position: relative;
+        font-family: -apple-system, "SF Pro Display", "Helvetica Neue", sans-serif;
+        background: #344fd1;
+        color: #f2f1ec;
+      }
+      .mono {
+        font-family: "SF Mono", Menlo, monospace;
+      }
+      .top {
+        position: absolute;
+        left: 66px;
+        top: 58px;
+        width: 520px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 19px;
+        letter-spacing: 0.04em;
+      }
+      .top .idx b {
+        font-weight: 600;
+      }
+      .top .idx span {
+        opacity: 0.55;
+      }
+      .pill {
+        border: 1.5px solid #f2f1ec;
+        border-radius: 999px;
+        padding: 6px 16px 5px;
+        font-size: 15px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        font-weight: 600;
+      }
+      h1 {
+        position: absolute;
+        left: 60px;
+        top: 150px;
+        font-size: 118px;
+        line-height: 1;
+        font-weight: 420;
+        letter-spacing: -0.045em;
+      }
+      .token {
+        position: absolute;
+        left: 66px;
+        top: 524px;
+        font-size: 21px;
+        letter-spacing: 0.02em;
+        opacity: 0.65;
+      }
+      .sub {
+        position: absolute;
+        left: 66px;
+        top: 590px;
+        width: 540px;
+        font-size: 34px;
+        line-height: 1.3;
+        font-weight: 400;
+        color: #f2f1ec;
+        opacity: 0.92;
+      }
+      .sub code {
+        font-family: "SF Mono", Menlo, monospace;
+        font-size: 29px;
+        background: rgba(242, 241, 236, 0.16);
+        padding: 1px 8px;
+        border-radius: 6px;
+      }
+      .panel {
+        position: absolute;
+        left: 736px;
+        top: 204px;
+        width: 480px;
+        height: 640px;
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 40px 90px -24px rgba(24, 23, 95, 0.75);
+      }
+      .panel img {
+        display: block;
+        width: 100%;
+        margin-top: -56px;
+      }
+      .chip {
+        position: absolute;
+        left: 672px;
+        top: 160px;
+        width: 312px;
+        height: 62px;
+        border-radius: 14px;
+        background: url(panel.png) no-repeat;
+        background-size: 871px auto;
+        background-position: -259px -12px;
+        box-shadow: 0 24px 48px -12px rgba(24, 23, 95, 0.8);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top mono">
+      <div class="idx"><b>herdr</b><span> / mod</span></div>
+      <div class="pill">Claude Code</div>
+    </div>
+    <h1>Claude<br />Code<br />Accounts</h1>
+    <div class="token mono">--cc-accounts</div>
+    <p class="sub">Every pane on its own Claude account. No more <code>/login</code>.</p>
+    <div class="panel"><img src="panel.png" alt="" /></div>
+    <div class="chip"></div>
+  </body>
+</html>

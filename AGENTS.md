@@ -131,6 +131,7 @@ Install the hooks once per clone with `pnpm install`: the `prepare` script runs 
 
 ```text
 RECIPE.md           the brief the Herdr gallery lists the mod with, next to preview.png
+preview.png         the 1280x800 gallery cover, rendered from docs/preview.html
 mods/cc-accounts/   what the Herdr gallery copies: main.js, model.js, mod.json, icons/,
                     and the CLI (cc-accounts, the entry point, and cli.js)
 keys.json           the key the mod expects, merged into the user's keys.json
@@ -139,10 +140,12 @@ scripts/            bind-key.mjs, place-layout.mjs and check-package.mjs (the bu
 test/               node:test suites and their fixtures
 types/              the declarations of the part of Herdr's API the mod uses
 docs/adr/           architecture decisions
+docs/panel.png      the demo-mode screenshot of the panel, used by the README and the cover
 ```
 
 - The mod runs the CLI by its path inside the mod folder (`appHome()` plus `/mods/cc-accounts/cc-accounts`), with the `PATH` as the fallback. Keep the CLI in that folder.
-- Demo mode (`cc-accounts demo on|off`) exists so the screenshot in `preview.png` shows no real data. Anything the mod draws must come from the demo data when `demo` is true.
+- To redraw the cover after a new screenshot, render `docs/preview.html` at 1280x800 with headless Chrome (`--headless=new --window-size=1280,800 --screenshot=preview.png`).
+- Demo mode (`cc-accounts demo on|off`) exists so the screenshot in `docs/panel.png`, and the cover `preview.png` built from it, shows no real data. Anything the mod draws must come from the demo data when `demo` is true.
 - Herdr writes `jsconfig.json` and `gpui-kit.d.ts` into the mod's folder each time it loads the mod. Both stay out of Git, and `types/herdr.d.ts` is what the type check reads.
 - Node: `.nvmrc` is 24, the version the CI runs. The code is meant to run on 22 and newer.
 

@@ -49,7 +49,7 @@ The tools I found work at the same level. Some swap the global credential, so on
 ## What it looks like
 
 <div align="center">
-<img src="preview.png" width="420" alt="The cc-accounts panel in demo mode, with three sample accounts in the sections In use, Signed in and Needs login" />
+<img src="docs/panel.png" width="420" alt="The cc-accounts panel in demo mode, with three sample accounts in the sections In use, Signed in and Needs login" />
 <br/>
 <sub>Demo mode (<code>cc-accounts demo on</code>), with sample accounts. The accounts sit in sections by status: <b>IN USE</b>, <b>SIGNED IN</b> and <b>NEEDS LOGIN</b>. <code>work</code> runs in the focused pane and lists its two panes, each with its agent status. <code>personal</code> has the new-tab and fork buttons. <code>client</code> has no login, so it has the login button, and it has the remove button because it has its own folder and no pane. <code>personal</code> stands for the default account, which has no remove button.</sub>
 </div>
@@ -405,7 +405,7 @@ How it is known:
 | `client`                         | `client@example.com`   | needs login     |
 | `work`                           | `work@example.com`     | in use, 2 panes |
 
-The mod follows the CLI: when it sees `demo: true` it also draws two sample panes of `work`, in the spaces `api-server` and `web-app`, and it ignores the real panes. Nothing real is shown, which is what you want for the screenshot in `preview.png`. In demo mode a click on a sample account or pane does nothing, `which` is not asked and no session file is read. The other commands (`add`, `sync`, `run`) still work on your real accounts.
+The mod follows the CLI: when it sees `demo: true` it also draws two sample panes of `work`, in the spaces `api-server` and `web-app`, and it ignores the real panes. Nothing real is shown, which is what you want for the screenshot in `docs/panel.png`, the one the gallery cover `preview.png` is built from. In demo mode a click on a sample account or pane does nothing, `which` is not asked and no session file is read. The other commands (`add`, `sync`, `run`) still work on your real accounts.
 
 </details>
 
