@@ -143,7 +143,17 @@ right after the `main` block (`"content": { "tab": "active" }`) in the `children
 
 ### Requirements
 
-Node 22 or newer (`install.sh` refuses an older one), Claude Code (`claude` on `PATH`) and Herdr.app. `cc-accounts which` reads a process environment with `ps -E`, which is the macOS form; elsewhere it answers `unknown`.
+Node 22 or newer (`install.sh` refuses an older one), Claude Code (`claude` on `PATH`) and Herdr.app. `cc-accounts which` reads a process environment with `ps -E`, which is the macOS form; Windows reads the session files Claude writes instead (see [Windows](#windows)); elsewhere it answers `unknown`.
+
+### Windows
+
+The mod and the CLI work on Windows 10 and 11 with the native Claude Code installer (`claude.exe`). `install.sh` is a bash installer for macOS; on Windows copy `mods/cc-accounts` to `%USERPROFILE%\.config\herdr-app\mods\`, add `"ctrl-shift-a": "mod.open:cc-accounts"` to the `global` keys of `keys.json` and put the two layout nodes above in a layout of your own. What differs from macOS ([ADR-0002](docs/adr/0002-windows-reads-session-files.md)):
+
+- The mod runs the CLI as `node <mod folder>/cc-accounts`. To use it from a terminal, put the mod folder on your `PATH`: `cc-accounts.cmd` is there.
+- The account of a pane is the account folder whose `sessions/` holds Claude's file for that process, so a Claude reads `unknown` for its first moment, until it writes it. Processes are listed with one PowerShell `Get-CimInstance Win32_Process` query.
+- Folders are linked as junctions. Files (`settings.json`, `CLAUDE.md`, `keybindings.json`, `history.jsonl`) need a symbolic link, which Windows allows only with Developer Mode on (Settings › System › For developers); `add` and `sync` stop and say so without it.
+- The login is the folder's `.credentials.json`: there is no Keychain, and `remove` deletes the login with the folder.
+- A Claude installed with npm (`claude.cmd`) is not started by `cc-accounts run`.
 
 <br/>
 
