@@ -23,6 +23,6 @@ Three rules follow from that and hold for every change:
 ## Consequences
 
 - A running process keeps its account. Switching means opening a new process, which is why the mod opens tabs and panes with `cc-accounts run <name>` instead of changing anything in place.
-- Because Node cannot `exec`, `cc-accounts run` stays in front of `claude` as a wrapper. Telling which account a pane uses means reading the environment of the `claude` child (`ps -E`), so that part is macOS only and answers `unknown` elsewhere.
+- Because Node cannot `exec`, `cc-accounts run` stays in front of `claude` as a wrapper. Telling which account a pane uses means reading the environment of the `claude` child (`ps -E`), so that part is macOS only. Windows reads the session files Claude writes instead (ADR-0002); Linux answers `unknown`.
 - If Claude Code changes how it names the Keychain item, accounts read "needs login" until the formula in `mods/cc-accounts/cli.js` is updated. The README lists this among the assumptions that were not checked against a real login.
 - An MCP server or a permission revoked in `~/.claude.json` stays in the other accounts until it is revoked there too, because the merge is a union.

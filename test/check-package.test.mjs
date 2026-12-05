@@ -7,6 +7,8 @@ import { after, before, describe, test } from "node:test";
 
 import { problems } from "../scripts/check-package.mjs";
 
+const NO_MODES = process.platform === "win32" ? "Windows keeps no executable bit" : false;
+
 const { join } = path;
 
 const REPO = join(import.meta.dirname, "..");
@@ -48,7 +50,7 @@ describe("check-package", () => {
     assert.ok(found.includes("preview.png is missing"), found.join("\n"));
   });
 
-  test("a CLI that is not executable or has no shebang is refused", () => {
+  test("a CLI that is not executable or has no shebang is refused", { skip: NO_MODES }, () => {
     const dir = copy();
     const cli = join(dir, "mods", "cc-accounts", "cc-accounts");
     chmodSync(cli, 0o644);

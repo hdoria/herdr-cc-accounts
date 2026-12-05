@@ -5,6 +5,7 @@ import {
   ADD_ROW_HEIGHT,
   LOGIN_TASK,
   MAX_POPUP_HEIGHT,
+  absolutePath,
   accountPanes,
   accountStatus,
   avatarSlot,
@@ -39,6 +40,24 @@ describe("claudePid", () => {
       fg("node", ["node", "/x/cc-accounts", "run", "work", "--resume", "abc"]),
     ]) {
       assert.equal(claudePid(t), 41, JSON.stringify(t));
+    }
+  });
+
+  test("on Windows claude.exe and the wrapper run by node.exe are Claude panes", () => {
+    for (const t of [
+      fg("claude.exe", [String.raw`C:\Users\x\.local\bin\claude.exe`]),
+      fg("node.exe", [String.raw`C:\Program Files\nodejs\claude.EXE`]),
+      fg("node.exe", [String.raw`H:\nodejs\node.exe`, "C:/x/mods/cc-accounts/cc-accounts", "run", "work"]),
+      fg("node.exe", [String.raw`H:\nodejs\node.exe`, String.raw`C:\x\cc-accounts`, "run", "work"]),
+    ]) {
+      assert.equal(claudePid(t), 41, JSON.stringify(t));
+    }
+    for (const t of [
+      fg("pwsh.exe", [String.raw`C:\Program Files\PowerShell\7\pwsh.exe`]),
+      fg("node.exe", [String.raw`H:\nodejs\node.exe`, String.raw`C:\x\cc-accounts`, "ls"]),
+      fg("claude-ssh-proxy.exe", ["claude-ssh-proxy.exe"]),
+    ]) {
+      assert.equal(claudePid(t), null, JSON.stringify(t));
     }
   });
 
@@ -249,9 +268,25 @@ describe("which panes use which account", () => {
 describe("the CLI the mod runs", () => {
   test("the copy in the mod's own folder comes first and the PATH is the fallback", () => {
     assert.deepEqual(cliCandidates("/home/x/.config/herdr-app"), [
-      "/home/x/.config/herdr-app/mods/cc-accounts/cc-accounts",
-      "cc-accounts",
+      ["/home/x/.config/herdr-app/mods/cc-accounts/cc-accounts"],
+      ["cc-accounts"],
     ]);
+  });
+
+  test("on Windows node runs the copy in the mod's folder and the .cmd beside it is the PATH fallback", () => {
+    assert.deepEqual(cliCandidates(String.raw`C:\Users\x\.config\herdr-app`, true), [
+      ["node", String.raw`C:\Users\x\.config\herdr-app/mods/cc-accounts/cc-accounts`],
+      ["cc-accounts.cmd"],
+    ]);
+  });
+
+  test("a session folder is absolute on macOS and with a drive letter on Windows", () => {
+    for (const path of ["/work", String.raw`C:\work`, "d:/work"]) {
+      assert.equal(absolutePath(path), true, path);
+    }
+    for (const path of ["work", String.raw`\work`, "C:work", ""]) {
+      assert.equal(absolutePath(path), false, path);
+    }
   });
 
   test("the listing is { demo, accounts }; the bare list of an older CLI still reads", () => {
@@ -330,12 +365,13 @@ describe("nameProblem", () => {
 
 describe("loginTab and failureText", () => {
   test("the login tab is named after the account and opens Claude in it with /login as its first message", () => {
-    assert.deepEqual(loginTab("/app/cc-accounts", "work"), {
+    assert.deepEqual(loginTab(["/app/cc-accounts"], "work"), {
       name: "work login",
       argv: ["/app/cc-accounts", "run", "work"],
       task: LOGIN_TASK,
       focus: true,
     });
+    assert.deepEqual(loginTab(["node", "/app/cc-accounts"], "work").argv, ["node", "/app/cc-accounts", "run", "work"]);
     assert.equal(LOGIN_TASK, "/login");
   });
 

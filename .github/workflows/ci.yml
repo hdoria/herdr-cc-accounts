@@ -97,3 +97,24 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test:coverage
       - run: pnpm run build
+
+  test-windows:
+    # Windows reads processes and session files instead of `ps -E`; the tests whose stand-ins are POSIX shell
+    # scripts are skipped there and test/windows.test.mjs runs instead.
+    name: test (windows, node 24)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      # The tests read main.js as text and expect the LF endings of the repository.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:coverage
+      - run: pnpm run build

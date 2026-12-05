@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 
+const POSIX_ONLY = process.platform === "win32" ? "install.sh is a bash installer for macOS" : false;
+
 const { dirname, join } = path;
 
 const REPO = join(import.meta.dirname, "..");
@@ -70,7 +72,7 @@ const withLayout = () => {
 
 const hasNodes = (file) => /cc-accounts-panel/u.test(readFileSync(file, "utf-8"));
 
-describe("install.sh", () => {
+describe("install.sh", { skip: POSIX_ONLY }, () => {
   test("installs the link, the mod and the key, and a second run changes nothing", () => {
     const env = setup();
     const first = install(env);

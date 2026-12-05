@@ -137,12 +137,12 @@ export const newAccountProblem = (name, accounts) => {
 
 // The tab that logs an account in: Claude opens in it and /login is its first message.
 /**
- * @param {string} cli The command that runs the CLI.
+ * @param {string[]} cli The command that runs the CLI.
  * @param {string} name The account name.
  */
 export const loginTab = (cli, name) => ({
   name: `${name} login`,
-  argv: [cli, "run", name],
+  argv: [...cli, "run", name],
   task: LOGIN_TASK,
   focus: true,
 });
@@ -190,9 +190,17 @@ export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const MOD_FOLDER = "mods/cc-accounts";
 
 // The CLI sits in the mod's own folder, so installing the folder installs it. The PATH is the fallback for a
-// copy kept under another name.
-/** @param {string} appHome The folder of Herdr's app data. */
-export const cliCandidates = (appHome) => [`${appHome}/${MOD_FOLDER}/cc-accounts`, "cc-accounts"];
+// copy kept under another name. Each candidate is the start of an argv: Windows cannot start a script by its
+// path, so node runs it there, and the copy on the PATH is the .cmd beside it.
+/**
+ * @param {string} appHome The folder of Herdr's app data.
+ * @param {boolean} [windows] Whether Herdr runs on Windows.
+ * @returns {string[][]} The commands to try, in order.
+ */
+export const cliCandidates = (appHome, windows = false) =>
+  windows
+    ? [["node", `${appHome}/${MOD_FOLDER}/cc-accounts`], ["cc-accounts.cmd"]]
+    : [[`${appHome}/${MOD_FOLDER}/cc-accounts`], ["cc-accounts"]];
 
 // What `cc-accounts ls --json` answers: { demo, accounts }. An older CLI answered the bare list.
 /**
@@ -212,7 +220,15 @@ export const parseListing = (text) => {
 };
 
 /** @param {string | null | undefined} value The path or name to read. */
-const base = (value) => (value ?? "").split("/").pop();
+const base = (value) => (value ?? "").split(/[\\/]/u).pop() ?? "";
+
+// The program a path or name stands for, as Windows names it too: `C:\x\claude.exe` is `claude`.
+/** @param {string | null | undefined} value The path or name to read. */
+const programName = (value) => base(value).replace(/\.exe$/iu, "");
+
+// A session's folder as Claude writes it: absolute, on macOS or with a drive letter on Windows.
+/** @param {string} path The folder to check. */
+export const absolutePath = (path) => path.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(path);
 
 /**
  * @param {string[] | string | null | undefined} argv The argv as the terminal reports it.
@@ -239,7 +255,7 @@ export const claudePid = (terminal) => {
     return null;
   }
   const argv = argvList(fg.argv);
-  const claude = base(fg.name) === "claude" || base(argv[0]) === "claude";
+  const claude = programName(fg.name) === "claude" || programName(argv[0]) === "claude";
   const wrapper = base(argv[1]) === "cc-accounts" && argv[2] === "run";
   return claude || wrapper ? fg.pid : null;
 };

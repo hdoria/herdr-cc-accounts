@@ -170,6 +170,8 @@ declare module "herdr" {
   export function layout(): unknown;
   export function theme(): Record<string, string>;
   export function settings(): Record<string, unknown>;
+  /** Null when there is no window (during `herdr-app check`). */
+  export function window(): { platform: "linux" | "macos" | "windows" } | null;
 
   export interface OverlaySpec {
     mod?: string;
