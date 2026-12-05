@@ -17,7 +17,9 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-const { dirname, join } = path;
+const NO_MODES = process.platform === "win32" ? "Windows keeps no POSIX file modes" : false;
+
+const { basename, dirname, join } = path;
 
 const REPO = join(import.meta.dirname, "..");
 const SCRIPT = join(REPO, "scripts", "place-layout.mjs");
@@ -41,7 +43,7 @@ const place = (args) => {
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
-const backups = (file) => readdirSync(dirname(file)).filter((x) => x.startsWith(`${file.split("/").pop()}.bak-`));
+const backups = (file) => readdirSync(dirname(file)).filter((x) => x.startsWith(`${basename(file)}.bak-`));
 const ids = (node, found = []) => {
   found.push(node.id);
   for (const child of node.children ?? []) {
@@ -223,7 +225,7 @@ describe("place-layout", () => {
     assert.equal(readFileSync(file, "utf-8"), snapshot);
   });
 
-  test("it backs up, writes through a symbolic link and keeps the mode", () => {
+  test("it backs up, writes through a symbolic link and keeps the mode", { skip: NO_MODES }, () => {
     const real = copyOf("with-toggle-neighbor");
     chmodSync(real, 0o640);
     const link = join(root, `link${n}.json`);

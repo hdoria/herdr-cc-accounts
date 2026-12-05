@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 const { join } = path;
@@ -9,7 +10,7 @@ const { join } = path;
 const MOD = join(import.meta.dirname, "..", "mods", "cc-accounts");
 const CLI = "/app/mods/cc-accounts/cc-accounts";
 const SOURCE = readFileSync(join(MOD, "main.js"), "utf-8");
-const MODEL = await import(join(MOD, "model.js"));
+const MODEL = await import(pathToFileURL(join(MOD, "model.js")).href);
 const SESSION = { id: "123e4567-e89b-12d3-a456-426614174000", cwd: "/work/it's $(a) `b`" };
 const DATA = "cc-accounts.data";
 const LOCK = "cc-accounts.lock";
@@ -118,7 +119,8 @@ const load = (world) => {
       settings: () => ({}),
       home: () => "/home/test",
       appHome: () => "/app",
-      readTextFile: () => Promise.resolve(null),
+      window: () => (world.platform ? { platform: world.platform } : null),
+      readTextFile: (file) => Promise.resolve(world.files?.[file] ?? null),
       shared: (key) => world.store.get(key) ?? null,
       setShared: (key, value) => {
         world.store.set(key, value);
@@ -802,9 +804,52 @@ describe("mod behavior", () => {
       calls.exec.map(([c]) => c),
       [CLI, "cc-accounts", "cc-accounts", "pgrep"],
     );
-    assert.equal(world.store.get(DATA).cli, "cc-accounts");
+    assert.deepEqual(world.store.get(DATA).cli, ["cc-accounts"]);
     mod.newTab("work");
     assert.deepEqual(calls.run, [["tab.new", { argv: ["cc-accounts", "run", "work"] }]]);
+  });
+
+  test("on Windows node runs the CLI, the CLI lists the children and a session with a drive letter counts", async () => {
+    const argv = [String.raw`C:\n\node.exe`, CLI, "run", "work"];
+    world.platform = "windows";
+    world.terminals = [{ address: "t1", foreground: { name: "node.exe", argv, pid: 41 } }];
+    world.files = { "/x/work/sessions/42.json": JSON.stringify({ sessionId: SESSION.id, cwd: String.raw`C:\work` }) };
+    world.exec = (command, args) => {
+      const [, verb] = args;
+      const out = { ls: listing(), which: "41 work\n", children: "42\r\n" };
+      return Promise.resolve({ code: 0, stdout: out[verb] ?? "", stderr: "" });
+    };
+    const { mod, calls } = load(world);
+    mod.role = "toggle";
+    const { cx, pending } = cxFor();
+    mod.sync(cx);
+    await Promise.all(pending);
+    assert.deepEqual(
+      calls.exec.map(([c, a]) => [c, a[1]]),
+      [
+        ["node", "ls"],
+        ["node", "which"],
+        ["node", "children"],
+      ],
+    );
+    assert.ok(calls.exec.every(([, a]) => a[0] === "/app/mods/cc-accounts/cc-accounts"));
+    assert.deepEqual(world.store.get(DATA).session, { id: SESSION.id, cwd: String.raw`C:\work` });
+    mod.newTab("work");
+    assert.deepEqual(calls.run, [["tab.new", { argv: ["node", "/app/mods/cc-accounts/cc-accounts", "run", "work"] }]]);
+  });
+
+  test("a CLI an older copy saved as a string is not reused", async () => {
+    world.terminals = [claude(41)];
+    world.store = new Map([[DATA, { cli: "/old/cc-accounts", at: 0, key: "" }]]);
+    world.exec = (command, args) =>
+      Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
+    const { mod, calls } = load(world);
+    mod.role = "toggle";
+    const { cx, pending } = cxFor();
+    mod.sync(cx);
+    await Promise.all(pending);
+    assert.equal(calls.exec[0][0], CLI);
+    assert.deepEqual(world.store.get(DATA).cli, [CLI]);
   });
 
   test("when no copy of the CLI can start the error says so and the next read tries both again", async () => {
