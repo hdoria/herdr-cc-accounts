@@ -19,10 +19,11 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { constants as osConstants, userInfo } from "node:os";
+import { homedir, constants as osConstants, userInfo } from "node:os";
 import nodePath from "node:path";
 import { isatty } from "node:tty";
 
@@ -148,12 +149,18 @@ class CliError extends Error {
   }
 }
 
+const WINDOWS = process.platform === "win32";
+
+// Windows sets USERPROFILE, not HOME; os.homedir() reads it there.
 const home = () => {
   const h = process.env.HOME;
-  if (h === undefined || h === "") {
+  if (h !== undefined && h !== "") {
+    return h;
+  }
+  if (!WINDOWS) {
     throw new CliError("the HOME variable is not set");
   }
-  return h;
+  return homedir();
 };
 const sourceDir = () => nodePath.join(home(), ".claude");
 const sourceState = () => nodePath.join(home(), ".claude.json");
@@ -174,6 +181,19 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 const lstatOrNull = (path) => {
   try {
     return lstatSync(path);
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+// Another sync can move a link away between its lstat and this read.
+/** @param {string} path - The link to read. */
+const linkTargetOrNull = (path) => {
+  try {
+    return readlinkSync(path);
   } catch (error) {
     if (hasCode(error, "ENOENT")) {
       return null;
@@ -511,6 +531,30 @@ const mergeState = (current, shared) => {
   return out;
 };
 
+// Windows refuses to replace a file another process has open at that moment (EPERM, EACCES or EBUSY), which
+// lasts only as long as that process reads or writes it. So there the rename is tried again a few times.
+const RENAME_TRIES = 10;
+const RENAME_PAUSE_MS = 50;
+
+/**
+ * @param {string} from - The file to move.
+ * @param {string} to - Where it goes.
+ */
+const renameReplacing = (from, to) => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const busy = ["EPERM", "EACCES", "EBUSY"].some((code) => hasCode(error, code));
+      if (!WINDOWS || !busy || attempt === RENAME_TRIES) {
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_PAUSE_MS);
+    }
+  }
+};
+
 /**
  * @param {string} target - The file to replace.
  * @param {string} content - The new content.
@@ -519,7 +563,7 @@ const writeAtomic = (target, content) => {
   const temp = `${target}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     writeFileSync(temp, content, { flag: "wx", mode: 0o600 });
-    renameSync(temp, target);
+    renameReplacing(temp, target);
   } catch (error) {
     rmSync(temp, { force: true });
     throw error;
@@ -615,7 +659,7 @@ const ensureLink = (source, target, name) => {
   let note = null;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const stat = lstatOrNull(target);
-    if (stat?.isSymbolicLink() === true && readlinkSync(target) === source) {
+    if (stat?.isSymbolicLink() === true && linkTargetOrNull(target) === source) {
       return note;
     }
     if (stat) {
@@ -625,7 +669,7 @@ const ensureLink = (source, target, name) => {
       }
       const kept = divergentName(target);
       try {
-        renameSync(target, kept);
+        renameReplacing(target, kept);
       } catch (error) {
         if (hasCode(error, "ENOENT")) {
           continue;
@@ -633,22 +677,43 @@ const ensureLink = (source, target, name) => {
         throw error;
       }
       const moved = lstatOrNull(kept);
-      if (moved?.isSymbolicLink() === true && readlinkSync(kept) === source) {
+      if (moved?.isSymbolicLink() === true && linkTargetOrNull(kept) === source) {
         rmSync(kept, { force: true });
       } else {
         note = `repaired: ${name} ${describeIntruder(moved ?? stat)}; kept as ${nodePath.basename(kept)} and link recreated`;
       }
     }
     try {
-      symlinkSync(source, target);
+      symlinkSync(source, target, linkType(source));
       return note ?? `link created: ${name}`;
     } catch (error) {
+      if (WINDOWS && hasCode(error, "EPERM")) {
+        throw new CliError(
+          `could not link ${name}: Windows creates links to files only with Developer Mode on (Settings › System › For developers)`,
+        );
+      }
       if (!hasCode(error, "EEXIST") && !hasCode(error, "ENOENT")) {
         throw error;
       }
     }
   }
   throw new CliError(`could not link ${name}: the account folder is changing concurrently; run sync again`);
+};
+
+// A junction needs no privilege on Windows, but only a folder can be one; a link to a file needs Developer Mode.
+/**
+ * @param {string} source - What the link points to.
+ * @returns {"junction" | "file" | null} The kind of link Windows needs, null elsewhere.
+ */
+const linkType = (source) => {
+  if (!WINDOWS) {
+    return null;
+  }
+  try {
+    return statSync(source).isDirectory() ? "junction" : "file";
+  } catch {
+    return "file";
+  }
 };
 
 /** @param {string} dir - The account folder. */
@@ -925,8 +990,14 @@ const cmdRun = (args) => {
   }
   // Node has no exec: the child inherits the terminal and this process only relays signals and the exit code.
   const child = spawn("claude", rest, { stdio: "inherit", env });
+  if (WINDOWS) {
+    process.on("SIGINT", () => {
+      // The console hands ctrl-c to claude itself, and kill() on Windows ends a process outright, so relaying it
+      // would end claude instead of interrupting it. This process only has to survive it.
+    });
+  }
   /** @type {NodeJS.Signals[]} */
-  const relayed = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
+  const relayed = WINDOWS ? ["SIGTERM", "SIGHUP"] : ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
   for (const signal of relayed) {
     process.on(signal, () => {
       child.kill(signal);
@@ -950,6 +1021,145 @@ const cmdRun = (args) => {
 const psLine = (args) => {
   const r = spawnSync("ps", args, { encoding: "utf-8" });
   return r.status === 0 ? r.stdout.replace(/\r?\n$/u, "") : null;
+};
+
+// Windows has no ps or pgrep: one query lists every process with its parent, executable and command line, and
+// the questions of one command are answered from that list. Command lines lose their quotes, so a path with
+// spaces reads as it does on macOS. A process of another user has no command line there, which reads as empty.
+/** @typedef {Map<string, { parent: string, name: string, line: string }>} ProcessTable */
+
+const PROCESS_QUERY =
+  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | " +
+  "Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress";
+const PROCESS_TABLE_TIMEOUT_MS = 20_000;
+
+/**
+ * @param {string} text - What the process query printed.
+ * @returns {ProcessTable} The processes by pid.
+ */
+export const parseProcessTable = (text) => {
+  const value = JSON.parse(text);
+  /** @type {ProcessTable} */
+  const table = new Map();
+  for (const row of Array.isArray(value) ? value : [value]) {
+    if (!isObject(row) || !Number.isInteger(row.ProcessId)) {
+      continue;
+    }
+    table.set(String(row.ProcessId), {
+      parent: Number.isInteger(row.ParentProcessId) ? String(row.ParentProcessId) : "",
+      name: typeof row.Name === "string" ? row.Name : "",
+      line: typeof row.CommandLine === "string" ? row.CommandLine.replaceAll('"', "").trim() : "",
+    });
+  }
+  return table;
+};
+
+/** @type {ProcessTable | null} */
+let processes = null;
+
+/** @returns {ProcessTable | null} A new list of the processes, or null when it could not be made. */
+const listProcesses = () => {
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", PROCESS_QUERY], {
+    encoding: "utf-8",
+    timeout: PROCESS_TABLE_TIMEOUT_MS,
+    windowsHide: true,
+  });
+  if (r.error || r.status !== 0) {
+    return null;
+  }
+  try {
+    return parseProcessTable(r.stdout);
+  } catch {
+    return null;
+  }
+};
+
+// Each question that must see the processes as they are now starts with this; the rest of it reads the same list.
+const lookAtProcesses = () => {
+  if (WINDOWS) {
+    processes = listProcesses();
+  }
+};
+
+/**
+ * @param {string} pid - The process id.
+ * @returns {string | null} The command line, or null when the process is not running.
+ */
+const commandLine = (pid) =>
+  WINDOWS ? (processes?.get(pid)?.line ?? null) : psLine(["-ww", "-o", "command=", "-p", pid]);
+
+/**
+ * @param {string} pid - The process id.
+ * @returns {string | null} The name of the executable, or null when it is not known.
+ */
+const executableName = (pid) =>
+  WINDOWS ? (processes?.get(pid)?.name ?? null) : psLine(["-ww", "-o", "comm=", "-p", pid]);
+
+/**
+ * @param {string} pid - The process id.
+ * @returns {string[] | null} The pids of its children, or null when they could not be listed.
+ */
+const childPids = (pid) => {
+  if (!WINDOWS) {
+    return pgrepPids(["-P", pid]);
+  }
+  if (processes === null) {
+    return null;
+  }
+  return [...processes].filter(([, p]) => p.parent === pid).map(([child]) => child);
+};
+
+/**
+ * @param {(p: { name: string, line: string }) => boolean} test - What the process must be.
+ * @returns {string[] | null} The pids that pass, or null when the processes could not be listed.
+ */
+const pidsWhere = (test) => (processes === null ? null : [...processes].filter(([, p]) => test(p)).map(([pid]) => pid));
+
+// Claude writes sessions/<pid>.json into the folder it runs in, which is how Windows tells the account: the
+// environment of another process cannot be read there. Only a file whose pid matches counts, and a pid found in
+// more than one folder (a file left by a Claude that died, its pid reused) is not told. Before the folder is
+// trusted or the account logged in there is no such file yet, only sessions/<pid>.<hash>.key, which is never
+// opened: its name alone places the process.
+/**
+ * @param {string} sessions - The sessions folder of an account.
+ * @param {string} pid - The process id.
+ */
+const holdsSession = (sessions, pid) => {
+  try {
+    const value = JSON.parse(readFileSync(nodePath.join(sessions, `${pid}.json`), "utf-8"));
+    if (isObject(value) && String(value.pid) === pid) {
+      return true;
+    }
+  } catch {
+    // no session file yet, or one that is not JSON
+  }
+  try {
+    return readdirSync(sessions).some((name) => name.startsWith(`${pid}.`) && name.endsWith(".key"));
+  } catch {
+    return false;
+  }
+};
+
+// A process Claude started (an MCP server, a hook) inherits its CLAUDE_CONFIG_DIR, as on macOS, but has no session
+// file of its own: the nearest ancestor that has one tells its folder.
+const MAX_ANCESTORS = 8;
+
+/**
+ * @param {string} pid - The process id.
+ * @returns {string | null} The folder, empty for ~/.claude, or null when it cannot be told.
+ */
+const sessionConfigDir = (pid) => {
+  const accounts = listAccounts();
+  for (let at = pid, step = 0; at !== "" && step < MAX_ANCESTORS; at = processes?.get(at)?.parent ?? "", step += 1) {
+    const found = accounts.filter(({ dir }) => holdsSession(nodePath.join(dir ?? sourceDir(), "sessions"), at));
+    if (found.length > 1) {
+      return null;
+    }
+    if (found.length === 1) {
+      return found[0].dir ?? "";
+    }
+  }
+  return null;
 };
 
 const knownAccounts = () => listAccounts().map((a) => ({ ...a, real: realpathOrNull(a.dir ?? sourceDir()) }));
@@ -997,14 +1207,14 @@ export const isRunWrapper = (argvLine, self = ownScripts()) => {
 
 // A wrapper of some other copy of the CLI: its environment names no account either, so `default` would be a
 // guess. Only the end of the path is looked at, which also catches a copy in a folder with spaces.
-const OTHER_WRAPPER = /(?:^|[\s/])cc-accounts run(?:\s|$)/u;
+const OTHER_WRAPPER = /(?:^|[\s/\\])cc-accounts run(?:\s|$)/u;
 
 // The account a wrapper that has no claude yet is about: the real folder of the name after `run`, "" when no such
 // account exists (the wrapper then fails and starts nothing), null when the name cannot be read.
 /** @param {string} line - The command line of the wrapper. */
 const wrapperAccount = (line) => {
   const name =
-    /(?:^|[\s/])cc-accounts run (?<name>\S+)/u.exec(line)?.groups?.name ??
+    /(?:^|[\s/\\])cc-accounts run (?<name>\S+)/u.exec(line)?.groups?.name ??
     / run (?<name>\S+)/u.exec(line)?.groups?.name;
   if (name === undefined || !ACCOUNT_NAME.test(name)) {
     return null;
@@ -1020,11 +1230,10 @@ const wrapperAccount = (line) => {
  * @returns {string} The account name, or unknown.
  */
 const accountFromChildren = (pid, known) => {
-  const r = spawnSync("pgrep", ["-P", pid], { encoding: "utf-8" });
-  const children = r.status === 0 ? r.stdout.split("\n").filter((l) => /^\d+$/u.test(l)) : [];
+  const children = childPids(pid) ?? [];
   const answers = new Set(
     children.map((child) => {
-      const line = psLine(["-ww", "-o", "command=", "-p", child]);
+      const line = commandLine(child);
       return line === null ? UNKNOWN : accountFromEnvironment(child, line, known);
     }),
   );
@@ -1042,6 +1251,9 @@ const accountFromChildren = (pid, known) => {
  * @returns {string | null} The CLAUDE_CONFIG_DIR of the process, empty when unset, or null when it cannot be told.
  */
 const configDirOf = (pid, argvLine) => {
+  if (WINDOWS) {
+    return sessionConfigDir(pid);
+  }
   const full = psLine(["-E", "-ww", "-o", "command=", "-p", pid]);
   if (full === null || !full.startsWith(argvLine)) {
     return null;
@@ -1086,9 +1298,10 @@ const cmdWhich = (args) => {
     throw new CliError("usage: cc-accounts which <pid> [<pid>...]", 2);
   }
   const known = knownAccounts();
+  lookAtProcesses();
   const missing = [];
   for (const pid of args) {
-    const argvLine = psLine(["-ww", "-o", "command=", "-p", pid]);
+    const argvLine = commandLine(pid);
     if (argvLine === null || argvLine.trim() === "") {
       missing.push(pid);
       process.stdout.write(`${pid} ${UNKNOWN}\n`);
@@ -1106,6 +1319,23 @@ const cmdWhich = (args) => {
   }
   if (missing.length) {
     throw new CliError(`process ${missing.join(", ")} not running`);
+  }
+};
+
+// The direct children of a process, one pid per line: the mod looks for a session file under each, since the
+// pane's process can be the wrapper in front of claude. Only pids are printed.
+/** @param {string[]} args - The arguments after the command name. */
+const cmdChildren = (args) => {
+  if (args.length !== 1 || !/^\d+$/u.test(args[0])) {
+    throw new CliError("usage: cc-accounts children <pid>", 2);
+  }
+  lookAtProcesses();
+  const children = childPids(args[0]);
+  if (children === null) {
+    throw new CliError("the running processes could not be listed");
+  }
+  for (const child of children) {
+    process.stdout.write(`${child}\n`);
   }
 };
 
@@ -1217,11 +1447,47 @@ const CLAUDE_EXECUTABLE = /^(?:claude|node(?:js)?(?:\d[\d.]*)?|bun|deno)$/u;
  * @param {string} line - Its command line.
  */
 const mayBeClaude = (pid, line) => {
-  const names = [psLine(["-ww", "-o", "comm=", "-p", pid]), line.trim().split(/\s/u)[0]];
-  return names.some((name) => name !== null && CLAUDE_EXECUTABLE.test(nodePath.basename(name).toLowerCase()));
+  const names = [executableName(pid), line.trim().split(/\s/u)[0]];
+  return names.some(
+    (name) =>
+      name !== null &&
+      CLAUDE_EXECUTABLE.test(
+        nodePath
+          .basename(name)
+          .toLowerCase()
+          .replace(/\.exe$/u, ""),
+      ),
+  );
 };
 
 /** @typedef {{ state: "free" | "busy" } | { state: "unknown", why: string }} AccountUse */
+/** @typedef {{ claudes: string[] | null, wrappers: string[] | null, candidates: string[] | null }} Candidates */
+
+/** @returns {Candidates} The processes to read, as pgrep finds them among this user's. */
+const unixCandidates = () => {
+  const owner = process.getuid ? ["-u", String(process.getuid())] : [];
+  return {
+    claudes: pgrepPids([...owner, "-x", "claude"]),
+    wrappers: pgrepPids([...owner, "-f", "cc-accounts run"]),
+    candidates: pgrepPids([...owner, "-f", "-i", CLAUDE_CANDIDATE]),
+  };
+};
+
+// The Claude desktop app is also claude.exe, from its package or its own install folder. It never runs in an
+// account folder, and with no session file of its own it would make every account read as "unknown".
+const DESKTOP_APP = /\\(?:WindowsApps\\Claude_|AnthropicClaude\\)/iu;
+
+// The same three searches over the process list. A process of another user shows no command line there, which
+// leaves it out, as pgrep -u does on macOS.
+/** @returns {Candidates} The processes to read. */
+const windowsCandidates = () => {
+  lookAtProcesses();
+  return {
+    claudes: pidsWhere(({ name, line }) => /^claude(?:\.exe)?$/iu.test(name) && line !== "" && !DESKTOP_APP.test(line)),
+    wrappers: pidsWhere(({ line }) => line.includes("cc-accounts run")),
+    candidates: pidsWhere(({ line }) => CLAUDE_WORD.test(line) && !DESKTOP_APP.test(line)),
+  };
+};
 
 /** @type {AccountUse} */
 const UNLISTED = { state: "unknown", why: "the running processes could not be listed" };
@@ -1236,11 +1502,11 @@ const UNLISTED = { state: "unknown", why: "the running processes could not be li
  */
 const checkWrappers = (wrappers, real, certain) => {
   for (const pid of wrappers) {
-    const line = psLine(["-ww", "-o", "command=", "-p", pid]);
+    const line = commandLine(pid);
     if (line === null || !(isRunWrapper(line) || OTHER_WRAPPER.test(line))) {
       continue;
     }
-    const children = pgrepPids(["-P", pid]);
+    const children = childPids(pid);
     if (children === null) {
       return UNLISTED;
     }
@@ -1273,7 +1539,7 @@ const checkWrappers = (wrappers, real, certain) => {
 const readEnvironments = (pids, certain, real) => {
   let blind = false;
   for (const pid of pids) {
-    const line = psLine(["-ww", "-o", "command=", "-p", pid]);
+    const line = commandLine(pid);
     if (line === null || line.trim() === "") {
       continue;
     }
@@ -1303,10 +1569,7 @@ const readEnvironments = (pids, certain, real) => {
  * @returns {AccountUse} Whether a running Claude uses the folder.
  */
 const accountUse = (real) => {
-  const owner = process.getuid ? ["-u", String(process.getuid())] : [];
-  const claudes = pgrepPids([...owner, "-x", "claude"]);
-  const wrappers = pgrepPids([...owner, "-f", "cc-accounts run"]);
-  const candidates = pgrepPids([...owner, "-f", "-i", CLAUDE_CANDIDATE]);
+  const { claudes, wrappers, candidates } = WINDOWS ? windowsCandidates() : unixCandidates();
   if (claudes === null || wrappers === null || candidates === null) {
     return UNLISTED;
   }
@@ -1674,6 +1937,7 @@ usage:
                                  delete an account: its folder and its Keychain item
   cc-accounts run <name> [args]  open claude in an account (default uses ~/.claude)
   cc-accounts which <pid>...     print "<pid> <account>" per claude process, "unknown" if not known
+  cc-accounts children <pid>     print the pids of the process's direct children, one per line
   cc-accounts demo on|off        list sample accounts instead of yours, for screenshots
 `;
 
@@ -1685,6 +1949,7 @@ const COMMANDS = {
   remove: cmdRemove,
   run: cmdRun,
   which: cmdWhich,
+  children: cmdChildren,
   demo: cmdDemo,
 };
 
