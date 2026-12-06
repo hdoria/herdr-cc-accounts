@@ -1113,8 +1113,6 @@ export default class ClaudeCodeAccounts extends View {
       .pr(10)
       .items_center()
       .bg(t.chrome)
-      .border_b(1)
-      .border_color(t.border)
       .child(
         h_flex()
           .id("cc-accounts-toggle")
