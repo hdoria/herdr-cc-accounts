@@ -1245,6 +1245,7 @@ export default class ClaudeCodeAccounts extends View {
     return v_flex()
       .id(`account-${a.name}`)
       .flex_none()
+      .mb(4)
       .child(row)
       .when(removal !== null, (el) => el.child(this.removeConfirm(t, a, removal)))
       .when(open, (el) =>
