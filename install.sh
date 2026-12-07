@@ -71,7 +71,7 @@ bind() { node "$REPO/scripts/bind-key.mjs" "$1" "$KEYS" "$KEY" "$ACTION"; }
 bind check >/dev/null || fail "the key $KEY is not free in $KEYS"
 
 mkdir -p "$MOD/icons"
-cp "$SRC/main.js" "$SRC/model.js" "$SRC/cli.js" "$SRC/cc-accounts" "$SRC/mod.json" "$MOD/"
+cp "$SRC/main.js" "$SRC/model.js" "$SRC/cli.js" "$SRC/cc-accounts" "$SRC/cc-accounts.cmd" "$SRC/package.json" "$SRC/mod.json" "$MOD/"
 cp "$SRC/icons/"*.svg "$MOD/icons/"
 rm -f "$MOD/accounts.svg"
 chmod +x "$CLI"

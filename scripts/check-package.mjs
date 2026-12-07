@@ -10,7 +10,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const MOD_NAME = "cc-accounts";
-const REQUIRED = ["main.js", "model.js", "cli.js", "cc-accounts", "cc-accounts.cmd", "package.json", "mod.json"];
+export const REQUIRED = ["main.js", "model.js", "cli.js", "cc-accounts", "cc-accounts.cmd", "package.json", "mod.json"];
 const GALLERY = ["RECIPE.md", "preview.png"];
 const RECIPE_SECTIONS = ["What you see", "How it behaves", "Built from", "Watch out", "Done when"];
 const MODULES = ["main.js", "model.js", "cli.js"];
