@@ -48,6 +48,7 @@ declare module "gpui-kit" {
     | "h"
     | "id"
     | "items_center"
+    | "items_end"
     | "justify_center"
     | "justify_end"
     | "max_w"

@@ -84,6 +84,8 @@ const TOGGLE_NODE = "cc-accounts-toggle";
 // The toggle sits at the end of the tab bar: its slot is the button plus the bar's right padding.
 const TOGGLE_PAD = 12;
 const TOGGLE_MAX = 200;
+// The tab bar centers its panel buttons in a strip this tall at the bottom of its row, not in the whole row.
+const TAB_STRIP = 35;
 const LIVE_ROLES = new Set(["chip", "toggle", "panel"]);
 const POPUP_WIDTH = 340;
 const TIP = "A running process keeps its account. Switching opens a new process.";
@@ -1153,37 +1155,43 @@ export default class ClaudeCodeAccounts extends View {
     return h_flex()
       .size_full()
       .pr(TOGGLE_PAD)
-      .items_center()
+      .items_end()
       .bg(t.chrome)
       .child(
         h_flex()
-          .id("cc-accounts-toggle")
-          .h(28)
-          .px(9)
-          .gap(6)
+          .h(TAB_STRIP)
           .flex_none()
-          .max_w(TOGGLE_MAX)
           .items_center()
-          .rounded(7)
-          .text_size(12.5)
-          .when(on, (el) => el.bg(t.selected))
-          .text_color(on ? t.foreground : t.muted)
-          .hover((s) => s.bg(t.hover))
-          .cursor_pointer()
-          .on_size_change(({ width }) => {
-            fitToggle(width);
-          })
-          .on_mouse_down("left", stop)
-          .on_click(() => {
-            this.togglePanel();
-          })
-          .tooltip(toggleTip(v))
-          .child(name === null ? icon("users", 16, on ? t.foreground : t.muted) : avatar(t, name, 16))
           .child(
-            div()
-              .min_w(0)
-              .truncate()
-              .child(name ?? "Accounts"),
+            h_flex()
+              .id("cc-accounts-toggle")
+              .h(28)
+              .px(9)
+              .gap(6)
+              .flex_none()
+              .max_w(TOGGLE_MAX)
+              .items_center()
+              .rounded(7)
+              .text_size(12.5)
+              .when(on, (el) => el.bg(t.selected))
+              .text_color(on ? t.foreground : t.muted)
+              .hover((s) => s.bg(t.hover))
+              .cursor_pointer()
+              .on_size_change(({ width }) => {
+                fitToggle(width);
+              })
+              .on_mouse_down("left", stop)
+              .on_click(() => {
+                this.togglePanel();
+              })
+              .tooltip(toggleTip(v))
+              .child(name === null ? icon("users", 16, on ? t.foreground : t.muted) : avatar(t, name, 16))
+              .child(
+                div()
+                  .min_w(0)
+                  .truncate()
+                  .child(name ?? "Accounts"),
+              ),
           ),
       );
   }
