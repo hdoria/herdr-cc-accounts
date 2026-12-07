@@ -58,6 +58,13 @@ describe("the Windows process list", () => {
       [["4", { parent: "0", name: "System", line: "" }]],
     );
   });
+
+  test("a byte order mark before the list is not part of it", () => {
+    assert.deepEqual(
+      [...parseProcessTable('﻿[{"ProcessId":4,"ParentProcessId":0,"Name":"System","CommandLine":null}]')],
+      [["4", { parent: "0", name: "System", line: "" }]],
+    );
+  });
 });
 
 describe("on Windows", { skip: WINDOWS_ONLY }, () => {

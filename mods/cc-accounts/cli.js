@@ -1029,7 +1029,7 @@ const psLine = (args) => {
 /** @typedef {Map<string, { parent: string, name: string, line: string }>} ProcessTable */
 
 const PROCESS_QUERY =
-  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | " +
+  "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | " +
   "Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress";
 const PROCESS_TABLE_TIMEOUT_MS = 20_000;
 // Node's default of 1 MiB is short of a busy desktop, where Chromium command lines alone can pass it.
@@ -1040,7 +1040,8 @@ const PROCESS_TABLE_MAX_BYTES = 32 * 1024 * 1024;
  * @returns {ProcessTable} The processes by pid.
  */
 export const parseProcessTable = (text) => {
-  const value = JSON.parse(text);
+  // Windows PowerShell 5.1 can put a UTF-8 byte order mark ahead of redirected output.
+  const value = JSON.parse(text.replace(/^﻿/u, ""));
   /** @type {ProcessTable} */
   const table = new Map();
   for (const row of Array.isArray(value) ? value : [value]) {
