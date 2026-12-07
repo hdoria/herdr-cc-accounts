@@ -40,6 +40,8 @@
  * @typedef {object} LayoutNode
  * @property {string} [id] The id.
  * @property {boolean} [hidden] Whether the node is hidden.
+ * @property {string} [type] The kind of node: "row", "column", "stack" or "block".
+ * @property {string} [active] The child a stack shows.
  * @property {LayoutNode[]} [children] The child nodes.
  */
 
@@ -399,6 +401,61 @@ export const findNode = (node, id) => {
     }
   }
   return null;
+};
+
+/**
+ * @param {LayoutNode | null | undefined} node The layout node to search.
+ * @param {string} id The element id.
+ * @returns {LayoutNode[] | null} The nodes from the root down to the one with the id, or null when absent.
+ */
+const pathTo = (node, id) => {
+  if (!node) {
+    return null;
+  }
+  if (node.id === id) {
+    return [node];
+  }
+  for (const child of node.children ?? []) {
+    const found = pathTo(child, id);
+    if (found) {
+      return [node, ...found];
+    }
+  }
+  return null;
+};
+
+/**
+ * @typedef {object} PanelSpot
+ * @property {string} column The node that layout.show and layout.hide act on.
+ * @property {string | null} stack The stack the panel is a child of, when it shares a place with other panels.
+ * @property {boolean} shown Whether the panel is on screen.
+ */
+
+// The panel has a column of its own, or it is one child of a stack (next to Files and Changes), whose
+// parent is shown and hidden. A layout with neither has no spot: the panel block then counts as shown.
+/**
+ * @param {LayoutNode | null | undefined} root The layout.
+ * @param {string} columnId The id of the panel's own column.
+ * @param {string} bodyId The id of the panel block.
+ * @returns {PanelSpot | null} Where the panel is, or null when the layout has no place for it.
+ */
+export const panelSpot = (root, columnId, bodyId) => {
+  const own = findNode(root, columnId);
+  if (own) {
+    return { column: columnId, stack: null, shown: own.hidden !== true };
+  }
+  const path = pathTo(root, bodyId);
+  if (!path || path.length < 3) {
+    return null;
+  }
+  const at = path.length - 2;
+  const stack = path[at];
+  const column = path[at - 1];
+  if (stack.type !== "stack" || typeof stack.id !== "string" || typeof column.id !== "string") {
+    return null;
+  }
+  const shown = !path.slice(0, -1).some((n) => n.hidden === true) && stack.active === bodyId;
+  return { column: column.id, stack: stack.id, shown };
 };
 
 // The key a read answers for: the focused pid and every Claude pid. A read is due when it changes or ages out.

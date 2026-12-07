@@ -19,6 +19,7 @@ import {
   loginTab,
   nameProblem,
   newAccountProblem,
+  panelSpot,
   paneTooltip,
   parseListing,
   parseWhich,
@@ -386,5 +387,56 @@ describe("loginTab and failureText", () => {
   test("the popup has room for the Add account item", () => {
     const one = groupAccounts([{ name: "work", signedIn: true }], {}, null);
     assert.ok(popupHeight(one, null) >= 60 + 26 + 50 + ADD_ROW_HEIGHT);
+  });
+});
+
+const ownColumn = (hidden) => ({
+  id: "root",
+  type: "row",
+  children: [{ id: "cc-accounts-panel", type: "column", hidden }],
+});
+const sharedStack = (active, hidden = false) => ({
+  id: "root",
+  type: "row",
+  children: [
+    {
+      id: "panel",
+      type: "column",
+      hidden,
+      children: [
+        {
+          id: "panel-body",
+          type: "stack",
+          active,
+          children: [
+            { id: "files", type: "block" },
+            { id: "cc-accounts", type: "block" },
+          ],
+        },
+      ],
+    },
+  ],
+});
+const spotOf = (root) => panelSpot(root, "cc-accounts-panel", "cc-accounts");
+
+describe("panelSpot", () => {
+  test("a column of its own is shown and hidden by its id", () => {
+    assert.deepEqual(spotOf(ownColumn(false)), { column: "cc-accounts-panel", stack: null, shown: true });
+    assert.deepEqual(spotOf(ownColumn(true)), { column: "cc-accounts-panel", stack: null, shown: false });
+  });
+
+  test("in a stack, the panel is shown only while its column is and the stack picks it", () => {
+    assert.deepEqual(spotOf(sharedStack("cc-accounts")), { column: "panel", stack: "panel-body", shown: true });
+    assert.equal(spotOf(sharedStack("files")).shown, false);
+    assert.equal(spotOf(sharedStack("cc-accounts", true)).shown, false);
+  });
+
+  test("a layout with no place for the panel has no spot", () => {
+    assert.equal(spotOf(null), null);
+    assert.equal(spotOf({ id: "root", children: [{ id: "cc-accounts", type: "block" }] }), null);
+    assert.equal(
+      spotOf({ id: "root", children: [{ id: "row", type: "row", children: [{ id: "cc-accounts" }] }] }),
+      null,
+    );
   });
 });

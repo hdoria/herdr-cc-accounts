@@ -215,6 +215,19 @@ const layoutWith = (hidden) => ({
   children: [{ id: "work", children: [{ id: "cc-accounts-panel", hidden }] }],
 });
 
+// The panel as one child of the stack Files and Changes share, the way Herdr's main layout holds them.
+const stackWith = (active, hidden = false) => ({
+  id: "root",
+  children: [
+    {
+      id: "panel",
+      type: "column",
+      hidden,
+      children: [{ id: "panel-body", type: "stack", active, children: [{ id: "files" }, { id: "cc-accounts" }] }],
+    },
+  ],
+});
+
 const stale = (extra = {}) =>
   filled({
     role: "menu",
@@ -363,6 +376,42 @@ describe("mod behavior", () => {
     const { mod, calls } = load(world);
     mod.togglePanel();
     assert.deepEqual(calls.run, [["layout.toggle", { id: "cc-accounts-panel" }]]);
+  });
+
+  test("in a shared stack the toggle picks the panel, and hides the column when the panel is already shown", () => {
+    world.layout = stackWith("files");
+    const away = load(world);
+    away.mod.togglePanel();
+    assert.deepEqual(away.calls.run, [
+      ["layout.select", { stack: "panel-body", child: "cc-accounts" }],
+      ["layout.show", { id: "panel" }],
+    ]);
+    world.layout = stackWith("cc-accounts");
+    const here = load(world);
+    here.mod.togglePanel();
+    assert.deepEqual(here.calls.run, [["layout.hide", { id: "panel" }]]);
+  });
+
+  test("in a shared stack the panel's close button hides the column", () => {
+    world = filled({ role: "panel", props: null, layout: stackWith("cc-accounts") });
+    const { mod, calls, handlers } = load(world);
+    mod.render(cxFor().cx);
+    handler(handlers, "close")({}, cxFor().cx);
+    assert.deepEqual(calls.run, [["layout.hide", { id: "panel" }]]);
+  });
+
+  test("a panel the stack does not show runs no command", async () => {
+    world.role = "panel";
+    world.terminals = [claude(41)];
+    world.layout = stackWith("files");
+    world.exec = (_c, args) =>
+      Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
+    const { mod, calls } = load(world);
+    const { cx, pending } = cxFor();
+    mod.sync(cx);
+    mod.timerRead(cx);
+    await Promise.all(pending);
+    assert.deepEqual(calls.exec, []);
   });
 
   test("a hidden panel runs no command, and reading again after it shows needs no focus change", async () => {

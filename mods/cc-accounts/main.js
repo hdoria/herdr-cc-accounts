@@ -52,7 +52,7 @@ import {
   demoView,
   divergentOf,
   failureText,
-  findNode,
+  panelSpot,
   goToCommands,
   groupAccounts,
   initial,
@@ -78,6 +78,7 @@ const DATA_KEY = "cc-accounts.data";
 const LOCK_KEY = "cc-accounts.lock";
 const OPEN_KEY = "cc-accounts.open";
 const PANEL_NODE = "cc-accounts-panel";
+const BODY_NODE = "cc-accounts";
 const LIVE_ROLES = new Set(["chip", "toggle", "panel"]);
 const POPUP_WIDTH = 340;
 const TIP = "A running process keeps its account. Switching opens a new process.";
@@ -422,8 +423,18 @@ const statStrip = (t, st) => {
 /** @param {AccountsView} v The view being drawn. */
 const chipText = (v) => (present(v.current) ? `this pane · ${v.current}` : "no Claude here");
 
-// The panel node's hidden flag lives in the layout. A panel block with no such node (another layout) counts as shown.
-const panelHidden = () => Boolean(findNode(layout(), PANEL_NODE)?.hidden);
+// Where the panel is: its own column, or one child of a stack it shares with other panels.
+const spot = () => panelSpot(layout(), PANEL_NODE, BODY_NODE);
+
+// The panel's visibility lives in the layout. A panel block with no such place (another layout) counts as shown.
+const panelHidden = () => {
+  const at = spot();
+  return at !== null && !at.shown;
+};
+
+const hidePanel = () => {
+  run("layout.hide", { id: spot()?.column ?? PANEL_NODE });
+};
 
 // The pids of every local pane whose foreground process is Claude, each once.
 /** @returns {number[]} The pids of the panes running Claude. */
@@ -1028,7 +1039,17 @@ export default class ClaudeCodeAccounts extends View {
   }
 
   togglePanel() {
-    run("layout.toggle", { id: PANEL_NODE });
+    const at = spot();
+    if (at === null || at.stack === null) {
+      run("layout.toggle", { id: PANEL_NODE });
+      return;
+    }
+    if (at.shown) {
+      run("layout.hide", { id: at.column });
+      return;
+    }
+    run("layout.select", { stack: at.stack, child: BODY_NODE });
+    run("layout.show", { id: at.column });
   }
 
   // Takes the user to a pane: its space, then its tab, then the pane.
@@ -1105,8 +1126,7 @@ export default class ClaudeCodeAccounts extends View {
     this.sync(cx);
     const v = this.view();
     const t = theme();
-    const node = findNode(layout(), PANEL_NODE);
-    const on = node !== null && node.hidden !== true;
+    const on = spot()?.shown === true;
     const name = present(v.current) && !present(v.error) ? v.current : null;
     return h_flex()
       .size_full()
@@ -1586,7 +1606,7 @@ export default class ClaudeCodeAccounts extends View {
           t,
           chipText(v),
           () => {
-            run("layout.hide", { id: PANEL_NODE });
+            hidePanel();
           },
           (_e, clicked) => {
             this.openForm(clicked);
