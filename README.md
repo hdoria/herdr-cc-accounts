@@ -498,16 +498,20 @@ The wrapper check looks at the first three `run` markers of the command line and
 
 <br/>
 
-Fill these in after the first login in each account. None of it has been verified against a real login yet.
+Fill these in after the first login in each account. A box is ticked only once it was seen against a real Claude Code or Herdr, with when and where.
 
 - [ ] **Keychain item per folder.** Logging in with `CLAUDE_CONFIG_DIR` creates its own `Claude Code-credentials-<hash>` item and leaves the default item alone. The naming formula (sha256 of the folder path as passed in `CLAUDE_CONFIG_DIR`, NFC, first 8 hex digits, item account equal to the user name, `claude-code-user` as the fallback user) was checked in Claude Code's binary, version 2.1.330, but not against a real login. If a Claude Code update renames the items, accounts read `needs login` until the formula in `mods/cc-accounts/cli.js` is fixed.
-- [ ] **The button's width.** 140 px was estimated, not measured in the app: about twelve characters of an account name fit before the ellipsis.
+- [ ] **The button's width.** The block starts at 140 px and the button then fits it with `layout.resize` to its own width plus 12 px, at any zoom. That a slot resized this way stays put across restarts and layout switches was not watched in the app.
 - [ ] **The `settings.json` link survives.** A write by Claude (`/config`) keeps the link or replaces it with a regular file. `sync` repairs it either way, but it is worth knowing how often it happens.
 - [ ] **`CLAUDE.md` through a link.** The account's `CLAUDE.md`, being a link to `~/.claude/CLAUDE.md`, is loaded as user memory.
 - [ ] **The pane's pid.** The `foreground.pid` Herdr reports for a pane running `cc-accounts run` is the wrapper's or Claude's, and `which` answers correctly for both.
 - [ ] **The form's Enter and Esc.** That Enter reaches the box's `submit` and that Esc reaches the form's key handler while the box holds the keyboard were not seen in the app. The tests prove the handlers, not the real keyboard.
 - [ ] **The Keychain removal.** `security delete-generic-password` deleting the item a real Claude login made (including a possible macOS permission prompt) was checked only against a stand-in, never against the real Keychain. That `security` answers 44 for a missing item was checked on a Mac.
 - [ ] **`--fork-session` with `--resume`.** Present in `claude --help`; its behavior when the source session is still live has not been exercised.
+- [x] **The `pid` in a Windows session file.** Claude's `sessions/<pid>.json` carries a `pid` equal to the number in its name, which is what `which` accepts the file by. Seen on 2026-12-07 with Claude Code 2.1.337 on Windows 11, in `~/.claude` and in two account folders.
+- [ ] **The `.key` file from the first moment.** On Windows, `sessions/<pid>.<hash>.key` exists from the moment Claude starts, before the folder is trusted or the account logged in, so `which` can place a process that has no `<pid>.json` yet. Both files were seen side by side; the moment the `.key` appears was not.
+- [ ] **The desktop app's paths.** The Claude desktop app always runs from a path `DESKTOP_APP` in `mods/cc-accounts/cli.js` matches (`\WindowsApps\Claude_` or `\AnthropicClaude\`), so its `claude.exe` is never taken for Claude Code. Not checked against an installed desktop app.
+- [x] **The stack's `active`.** Herdr names the shown child of `panel-body` in `active`, in its own `main` layout, in the saved clicks and in what `layout()` gives the mod: the button reads the panel as open while the stack shows it. Seen on 2026-12-07 on Windows. A stack without `active` is read as showing its first child.
 
 </details>
 
