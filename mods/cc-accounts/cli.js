@@ -1032,6 +1032,8 @@ const PROCESS_QUERY =
   "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | " +
   "Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress";
 const PROCESS_TABLE_TIMEOUT_MS = 20_000;
+// Node's default of 1 MiB is short of a busy desktop, where Chromium command lines alone can pass it.
+const PROCESS_TABLE_MAX_BYTES = 32 * 1024 * 1024;
 
 /**
  * @param {string} text - What the process query printed.
@@ -1062,8 +1064,13 @@ const listProcesses = () => {
   const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", PROCESS_QUERY], {
     encoding: "utf-8",
     timeout: PROCESS_TABLE_TIMEOUT_MS,
+    maxBuffer: PROCESS_TABLE_MAX_BYTES,
     windowsHide: true,
   });
+  if (hasCode(r.error, "ENOBUFS")) {
+    process.stderr.write(`cc-accounts: the process list is larger than ${PROCESS_TABLE_MAX_BYTES} bytes\n`);
+    return null;
+  }
   if (r.error || r.status !== 0) {
     return null;
   }
