@@ -474,7 +474,9 @@ export const panelSpot = (root, columnId, bodyId) => {
   if (stack.type !== "stack" || typeof stack.id !== "string" || typeof column.id !== "string") {
     return null;
   }
-  const shown = !path.slice(0, -1).some((n) => n.hidden === true) && stack.active === bodyId;
+  // A stack that names no active child shows its first one.
+  const active = stack.active ?? stack.children?.[0]?.id;
+  const shown = !path.slice(0, -1).some((n) => n.hidden === true) && active === bodyId;
   return { column: column.id, stack: stack.id, shown };
 };
 

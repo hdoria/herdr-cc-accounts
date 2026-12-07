@@ -432,6 +432,13 @@ describe("panelSpot", () => {
     assert.equal(spotOf(sharedStack("cc-accounts", true)).shown, false);
   });
 
+  test("a stack that names no active child shows its first one", () => {
+    assert.equal(spotOf(sharedStack(undefined)).shown, false);
+    const first = sharedStack(undefined);
+    first.children[0].children[0].children.reverse();
+    assert.equal(spotOf(first).shown, true);
+  });
+
   test("a layout with no place for the panel has no spot", () => {
     assert.equal(spotOf(null), null);
     assert.equal(spotOf({ id: "root", children: [{ id: "cc-accounts", type: "block" }] }), null);
