@@ -53,6 +53,7 @@ import {
   divergentOf,
   failureText,
   panelSpot,
+  rowSlot,
   goToCommands,
   groupAccounts,
   initial,
@@ -79,6 +80,10 @@ const LOCK_KEY = "cc-accounts.lock";
 const OPEN_KEY = "cc-accounts.open";
 const PANEL_NODE = "cc-accounts-panel";
 const BODY_NODE = "cc-accounts";
+const TOGGLE_NODE = "cc-accounts-toggle";
+// The toggle sits at the end of the tab bar: its slot is the button plus the bar's right padding.
+const TOGGLE_PAD = 12;
+const TOGGLE_MAX = 200;
 const LIVE_ROLES = new Set(["chip", "toggle", "panel"]);
 const POPUP_WIDTH = 340;
 const TIP = "A running process keeps its account. Switching opens a new process.";
@@ -434,6 +439,23 @@ const panelHidden = () => {
 
 const hidePanel = () => {
   run("layout.hide", { id: spot()?.column ?? PANEL_NODE });
+};
+
+// Fits the toggle's slot in the layout to the button, so it sits next to the tab bar's own panel buttons.
+/** @param {number} width The button's width, in window px. */
+const fitToggle = (width) => {
+  if (inCheck() || width <= 0) {
+    return;
+  }
+  const slot = rowSlot(layout(), TOGGLE_NODE);
+  if (slot === null || typeof slot.id !== "string") {
+    return;
+  }
+  const px = Math.ceil(width / (Number(settings().zoom) || 1)) + TOGGLE_PAD;
+  if (Math.abs((slot.size?.px ?? 0) - px) <= 1) {
+    return;
+  }
+  run("layout.resize", { id: slot.id, px });
 };
 
 // The pids of every local pane whose foreground process is Claude, each once.
@@ -1130,24 +1152,27 @@ export default class ClaudeCodeAccounts extends View {
     const name = present(v.current) && !present(v.error) ? v.current : null;
     return h_flex()
       .size_full()
-      .pr(10)
+      .pr(TOGGLE_PAD)
       .items_center()
       .bg(t.chrome)
       .child(
         h_flex()
           .id("cc-accounts-toggle")
-          .h(26)
-          .px(8)
+          .h(28)
+          .px(9)
           .gap(6)
-          .flex_1()
-          .min_w(0)
+          .flex_none()
+          .max_w(TOGGLE_MAX)
           .items_center()
-          .rounded(6)
-          .text_size(12)
-          .bg(on ? t.selected : t.chrome)
+          .rounded(7)
+          .text_size(12.5)
+          .when(on, (el) => el.bg(t.selected))
           .text_color(on ? t.foreground : t.muted)
           .hover((s) => s.bg(t.hover))
           .cursor_pointer()
+          .on_size_change(({ width }) => {
+            fitToggle(width);
+          })
           .on_mouse_down("left", stop)
           .on_click(() => {
             this.togglePanel();

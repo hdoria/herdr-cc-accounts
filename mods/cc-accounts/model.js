@@ -42,6 +42,7 @@
  * @property {boolean} [hidden] Whether the node is hidden.
  * @property {string} [type] The kind of node: "row", "column", "stack" or "block".
  * @property {string} [active] The child a stack shows.
+ * @property {{ px?: number }} [size] The size of the node.
  * @property {LayoutNode[]} [children] The child nodes.
  */
 
@@ -419,6 +420,25 @@ const pathTo = (node, id) => {
     const found = pathTo(child, id);
     if (found) {
       return [node, ...found];
+    }
+  }
+  return null;
+};
+
+// The node a row lays out for the block: the block itself, or the column it is wrapped in.
+/**
+ * @param {LayoutNode | null | undefined} root The layout.
+ * @param {string} id The id of the block.
+ * @returns {LayoutNode | null} The block or its nearest ancestor that is a row's child, or null when absent.
+ */
+export const rowSlot = (root, id) => {
+  const path = pathTo(root, id);
+  if (!path) {
+    return null;
+  }
+  for (let i = path.length - 1; i > 0; i -= 1) {
+    if (path[i - 1].type === "row") {
+      return path[i];
     }
   }
   return null;

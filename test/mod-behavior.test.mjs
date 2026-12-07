@@ -52,7 +52,7 @@ const load = (world) => {
               return self;
             };
           }
-          if (key === "on_click" || key === "on_key_down") {
+          if (key === "on_click" || key === "on_key_down" || key === "on_size_change") {
             return (fn) => {
               handlers.push({ id, event: key, fn });
               return self;
@@ -116,7 +116,7 @@ const load = (world) => {
       closeOverlay: (id) => calls.closeOverlay.push(id),
       checking: () => false,
       theme: () => new Proxy({}, { get: (_, key) => `#${String(key)}` }),
-      settings: () => ({}),
+      settings: () => world.settings ?? {},
       home: () => "/home/test",
       appHome: () => "/app",
       window: () => (world.platform ? { platform: world.platform } : null),
@@ -214,6 +214,28 @@ const layoutWith = (hidden) => ({
   id: "root",
   children: [{ id: "work", children: [{ id: "cc-accounts-panel", hidden }] }],
 });
+
+// A tab bar row that holds the toggle block at the given width.
+const tabBar = (px) => ({
+  id: "root",
+  type: "column",
+  children: [
+    {
+      id: "tabs-row",
+      type: "row",
+      children: [{ id: "tabs" }, { id: "cc-accounts-toggle", type: "block", size: { px } }],
+    },
+  ],
+});
+
+// What the toggle runs once its button reports the given width, in a tab bar row whose slot has px.
+const resized = (px, width, settings) => {
+  const w = filled({ role: "toggle", props: null, layout: tabBar(px), settings });
+  const { mod, calls, handlers } = load(w);
+  mod.render(cxFor().cx);
+  handler(handlers, "cc-accounts-toggle", "on_size_change")({ width, height: 28 }, cxFor().cx);
+  return calls.run;
+};
 
 // The panel as one child of the stack Files and Changes share, the way Herdr's main layout holds them.
 const stackWith = (active, hidden = false) => ({
@@ -390,6 +412,20 @@ describe("mod behavior", () => {
     const here = load(world);
     here.mod.togglePanel();
     assert.deepEqual(here.calls.run, [["layout.hide", { id: "panel" }]]);
+  });
+
+  test("the toggle's slot is resized to the button plus the bar's end padding, at any zoom", () => {
+    assert.deepEqual(resized(140, 90), [["layout.resize", { id: "cc-accounts-toggle", px: 102 }]]);
+    assert.deepEqual(resized(140, 180, { zoom: 2 }), [["layout.resize", { id: "cc-accounts-toggle", px: 102 }]]);
+    assert.deepEqual(resized(102, 181, { zoom: 2 }), [], "a slot within a pixel is left alone");
+  });
+
+  test("a toggle no row holds is not resized", () => {
+    world = filled({ role: "toggle", props: null, layout: layoutWith(false) });
+    const { mod, calls, handlers } = load(world);
+    mod.render(cxFor().cx);
+    handler(handlers, "cc-accounts-toggle", "on_size_change")({ width: 90, height: 28 }, cxFor().cx);
+    assert.deepEqual(calls.run, []);
   });
 
   test("in a shared stack the panel's close button hides the column", () => {

@@ -26,6 +26,7 @@ import {
   popupHeight,
   readDue,
   readKey,
+  rowSlot,
   stats,
 } from "../mods/cc-accounts/model.js";
 
@@ -438,5 +439,25 @@ describe("panelSpot", () => {
       spotOf({ id: "root", children: [{ id: "row", type: "row", children: [{ id: "cc-accounts" }] }] }),
       null,
     );
+  });
+});
+
+describe("rowSlot", () => {
+  test("the slot is the block when a row holds it, and the column around it otherwise", () => {
+    const toggle = { id: "cc-accounts-toggle", type: "block" };
+    const wrapped = { id: "toggle-col", type: "column", children: [{ id: "spacer", type: "row" }, toggle] };
+    const bare = { id: "root", type: "column", children: [{ id: "tabs-row", type: "row", children: [toggle] }] };
+    const inColumn = { id: "root", type: "column", children: [{ id: "tabs-row", type: "row", children: [wrapped] }] };
+    assert.equal(rowSlot(bare, "cc-accounts-toggle")?.id, "cc-accounts-toggle");
+    assert.equal(rowSlot(inColumn, "cc-accounts-toggle")?.id, "toggle-col");
+  });
+
+  test("a block no row holds, or one that is absent, has no slot", () => {
+    assert.equal(
+      rowSlot({ id: "root", type: "column", children: [{ id: "cc-accounts-toggle" }] }, "cc-accounts-toggle"),
+      null,
+    );
+    assert.equal(rowSlot({ id: "root", type: "row", children: [] }, "cc-accounts-toggle"), null);
+    assert.equal(rowSlot(null, "cc-accounts-toggle"), null);
   });
 });

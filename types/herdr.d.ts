@@ -50,6 +50,7 @@ declare module "gpui-kit" {
     | "items_center"
     | "justify_center"
     | "justify_end"
+    | "max_w"
     | "mb"
     | "mt"
     | "min_h"
@@ -84,6 +85,8 @@ declare module "gpui-kit" {
     on_click(handler: (event: unknown, cx: Cx) => void): Element;
     on_mouse_down(button: "left" | "right", handler: (event: unknown, cx: Cx) => void): Element;
     on_key_down(handler: (event: KeyEvent, cx: Cx) => void): Element;
+    /** Sizes are window px: divide them by `settings().zoom`. */
+    on_size_change(handler: (size: { width: number; height: number }, cx: Cx) => void): Element;
     track_focus(handle: FocusHandle): Element;
   };
 
