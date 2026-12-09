@@ -5,6 +5,7 @@ import {
   ADD_ROW_HEIGHT,
   LOGIN_TASK,
   MAX_POPUP_HEIGHT,
+  absolutePath,
   accountPanes,
   accountStatus,
   avatarSlot,
@@ -18,12 +19,14 @@ import {
   loginTab,
   nameProblem,
   newAccountProblem,
+  panelSpot,
   paneTooltip,
   parseListing,
   parseWhich,
   popupHeight,
   readDue,
   readKey,
+  rowSlot,
   stats,
 } from "../mods/cc-accounts/model.js";
 
@@ -39,6 +42,24 @@ describe("claudePid", () => {
       fg("node", ["node", "/x/cc-accounts", "run", "work", "--resume", "abc"]),
     ]) {
       assert.equal(claudePid(t), 41, JSON.stringify(t));
+    }
+  });
+
+  test("on Windows claude.exe and the wrapper run by node.exe are Claude panes", () => {
+    for (const t of [
+      fg("claude.exe", [String.raw`C:\Users\x\.local\bin\claude.exe`]),
+      fg("node.exe", [String.raw`C:\Program Files\nodejs\claude.EXE`]),
+      fg("node.exe", [String.raw`H:\nodejs\node.exe`, "C:/x/mods/cc-accounts/cc-accounts", "run", "work"]),
+      fg("node.exe", [String.raw`H:\nodejs\node.exe`, String.raw`C:\x\cc-accounts`, "run", "work"]),
+    ]) {
+      assert.equal(claudePid(t), 41, JSON.stringify(t));
+    }
+    for (const t of [
+      fg("pwsh.exe", [String.raw`C:\Program Files\PowerShell\7\pwsh.exe`]),
+      fg("node.exe", [String.raw`H:\nodejs\node.exe`, String.raw`C:\x\cc-accounts`, "ls"]),
+      fg("claude-ssh-proxy.exe", ["claude-ssh-proxy.exe"]),
+    ]) {
+      assert.equal(claudePid(t), null, JSON.stringify(t));
     }
   });
 
@@ -249,9 +270,25 @@ describe("which panes use which account", () => {
 describe("the CLI the mod runs", () => {
   test("the copy in the mod's own folder comes first and the PATH is the fallback", () => {
     assert.deepEqual(cliCandidates("/home/x/.config/herdr-app"), [
-      "/home/x/.config/herdr-app/mods/cc-accounts/cc-accounts",
-      "cc-accounts",
+      ["/home/x/.config/herdr-app/mods/cc-accounts/cc-accounts"],
+      ["cc-accounts"],
     ]);
+  });
+
+  test("on Windows node runs the copy in the mod's folder and the .cmd beside it is the PATH fallback", () => {
+    assert.deepEqual(cliCandidates(String.raw`C:\Users\x\.config\herdr-app`, true), [
+      ["node", String.raw`C:\Users\x\.config\herdr-app/mods/cc-accounts/cc-accounts`],
+      ["cc-accounts.cmd"],
+    ]);
+  });
+
+  test("a session folder is absolute on macOS and with a drive letter on Windows", () => {
+    for (const path of ["/work", String.raw`C:\work`, "d:/work"]) {
+      assert.equal(absolutePath(path), true, path);
+    }
+    for (const path of ["work", String.raw`\work`, "C:work", ""]) {
+      assert.equal(absolutePath(path), false, path);
+    }
   });
 
   test("the listing is { demo, accounts }; the bare list of an older CLI still reads", () => {
@@ -330,12 +367,13 @@ describe("nameProblem", () => {
 
 describe("loginTab and failureText", () => {
   test("the login tab is named after the account and opens Claude in it with /login as its first message", () => {
-    assert.deepEqual(loginTab("/app/cc-accounts", "work"), {
+    assert.deepEqual(loginTab(["/app/cc-accounts"], "work"), {
       name: "work login",
       argv: ["/app/cc-accounts", "run", "work"],
       task: LOGIN_TASK,
       focus: true,
     });
+    assert.deepEqual(loginTab(["node", "/app/cc-accounts"], "work").argv, ["node", "/app/cc-accounts", "run", "work"]);
     assert.equal(LOGIN_TASK, "/login");
   });
 
@@ -350,5 +388,83 @@ describe("loginTab and failureText", () => {
   test("the popup has room for the Add account item", () => {
     const one = groupAccounts([{ name: "work", signedIn: true }], {}, null);
     assert.ok(popupHeight(one, null) >= 60 + 26 + 50 + ADD_ROW_HEIGHT);
+  });
+});
+
+const ownColumn = (hidden) => ({
+  id: "root",
+  type: "row",
+  children: [{ id: "cc-accounts-panel", type: "column", hidden }],
+});
+const sharedStack = (active, hidden = false) => ({
+  id: "root",
+  type: "row",
+  children: [
+    {
+      id: "panel",
+      type: "column",
+      hidden,
+      children: [
+        {
+          id: "panel-body",
+          type: "stack",
+          active,
+          children: [
+            { id: "files", type: "block" },
+            { id: "cc-accounts", type: "block" },
+          ],
+        },
+      ],
+    },
+  ],
+});
+const spotOf = (root) => panelSpot(root, "cc-accounts-panel", "cc-accounts");
+
+describe("panelSpot", () => {
+  test("a column of its own is shown and hidden by its id", () => {
+    assert.deepEqual(spotOf(ownColumn(false)), { column: "cc-accounts-panel", stack: null, shown: true });
+    assert.deepEqual(spotOf(ownColumn(true)), { column: "cc-accounts-panel", stack: null, shown: false });
+  });
+
+  test("in a stack, the panel is shown only while its column is and the stack picks it", () => {
+    assert.deepEqual(spotOf(sharedStack("cc-accounts")), { column: "panel", stack: "panel-body", shown: true });
+    assert.equal(spotOf(sharedStack("files")).shown, false);
+    assert.equal(spotOf(sharedStack("cc-accounts", true)).shown, false);
+  });
+
+  test("a stack that names no active child shows its first one", () => {
+    assert.equal(spotOf(sharedStack(undefined)).shown, false);
+    const first = sharedStack(undefined);
+    first.children[0].children[0].children.reverse();
+    assert.equal(spotOf(first).shown, true);
+  });
+
+  test("a layout with no place for the panel has no spot", () => {
+    assert.equal(spotOf(null), null);
+    assert.equal(spotOf({ id: "root", children: [{ id: "cc-accounts", type: "block" }] }), null);
+    assert.equal(
+      spotOf({ id: "root", children: [{ id: "row", type: "row", children: [{ id: "cc-accounts" }] }] }),
+      null,
+    );
+  });
+});
+
+describe("rowSlot", () => {
+  test("the slot is the block when a row holds it, and the column around it otherwise", () => {
+    const toggle = { id: "cc-accounts-toggle", type: "block" };
+    const wrapped = { id: "toggle-col", type: "column", children: [{ id: "spacer", type: "row" }, toggle] };
+    const bare = { id: "root", type: "column", children: [{ id: "tabs-row", type: "row", children: [toggle] }] };
+    const inColumn = { id: "root", type: "column", children: [{ id: "tabs-row", type: "row", children: [wrapped] }] };
+    assert.equal(rowSlot(bare, "cc-accounts-toggle")?.id, "cc-accounts-toggle");
+    assert.equal(rowSlot(inColumn, "cc-accounts-toggle")?.id, "toggle-col");
+  });
+
+  test("a block no row holds, or one that is absent, has no slot", () => {
+    assert.equal(
+      rowSlot({ id: "root", type: "column", children: [{ id: "cc-accounts-toggle" }] }, "cc-accounts-toggle"),
+      null,
+    );
+    assert.equal(rowSlot({ id: "root", type: "row", children: [] }, "cc-accounts-toggle"), null);
+    assert.equal(rowSlot(null, "cc-accounts-toggle"), null);
   });
 });

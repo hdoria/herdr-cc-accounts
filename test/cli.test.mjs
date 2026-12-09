@@ -25,6 +25,12 @@ import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+const POSIX_ONLY =
+  process.platform === "win32"
+    ? "its stand-ins for claude, ps and pgrep are POSIX shell scripts; test/windows.test.mjs covers Windows"
+    : false;
+const NO_MODES = process.platform === "win32" ? "Windows keeps no POSIX file modes" : false;
+
 const { dirname, join } = path;
 
 const MOD = join(import.meta.dirname, "..", "mods", "cc-accounts");
@@ -452,7 +458,7 @@ describe("replicated state", () => {
     assert.match(cc(home, ["sync", "work"]).out, /nothing to change/u);
   });
 
-  test("writes use mode 0600 and a stable file is not rewritten", () => {
+  test("writes use mode 0600 and a stable file is not rewritten", { skip: NO_MODES }, () => {
     const home = newHome();
     cc(home, ["add", "work"]);
     const file = join(home, ".claude-accounts", "work", ".claude.json");
@@ -664,7 +670,7 @@ describe("unsafe account folders", () => {
       assert.equal(lstatSync(join(dir, name)).isSymbolicLink(), true);
     });
 
-    test(`run only warns about a symbolic link at ${name} and still opens claude`, () => {
+    test(`run only warns about a symbolic link at ${name} and still opens claude`, { skip: POSIX_ONLY }, () => {
       const home = newHome();
       const dir = join(home, ".claude-accounts", "work");
       mkdirSync(dir, { recursive: true });
@@ -970,7 +976,7 @@ const withDefaultName = (content) => {
 };
 
 describe("default account name", () => {
-  test("a valid .default-name renames the implicit account in ls, run and add", () => {
+  test("a valid .default-name renames the implicit account in ls, run and add", { skip: POSIX_ONLY }, () => {
     const home = withDefaultName("main\n");
     cc(home, ["add", "work"]);
     assert.deepEqual(
@@ -1050,7 +1056,7 @@ describe("unsafe accounts root", () => {
   });
 });
 
-describe("run", () => {
+describe("run", { skip: POSIX_ONLY }, () => {
   test("a named account runs with CLAUDE_CONFIG_DIR and relays args and the exit code", () => {
     const home = newHome();
     cc(home, ["add", "work"]);
@@ -1133,7 +1139,7 @@ const which = (home, pid) => {
   return { ...r, out: r.out.replace(new RegExp(`^${pid} `, "u"), "") };
 };
 
-describe("which", () => {
+describe("which", { skip: POSIX_ONLY }, () => {
   const alive = [];
   after(() => {
     for (const child of alive) {
@@ -1480,7 +1486,7 @@ const interpreterNamed = (t, name) => {
   return file;
 };
 
-describe("remove", () => {
+describe("remove", { skip: POSIX_ONLY }, () => {
   const viaKeychain = { skip: process.platform !== "darwin" && "the Keychain is macOS only" };
   const alive = [];
   after(() => {

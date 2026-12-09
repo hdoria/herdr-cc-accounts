@@ -86,7 +86,7 @@ In this order, the script:
 
 1. Checks that `ctrl-shift-a` is free in `~/.config/herdr-app/keys.json`, comparing keys regardless of modifier order. If another action holds it, it aborts without touching anything.
 2. Aborts if `~/.config/herdr-app/mods/cc-accounts` exists and is not this mod (a real folder whose `mod.json` has the title "Claude Code accounts"), or if `~/.local/bin/cc-accounts` already exists and is neither a link to the installed CLI nor the link an older layout of this repository made (`bin/cc-accounts`, which is replaced).
-3. Copies `main.js`, `model.js`, `cli.js`, `cc-accounts`, `mod.json` and the `icons/` folder of `mods/cc-accounts/` to `~/.config/herdr-app/mods/cc-accounts`, and removes the `accounts.svg` of an older version. It is a copy, not a link: after changing the repo, run `./install.sh` again. `RECIPE.md` and `preview.png` stay out.
+3. Copies `main.js`, `model.js`, `cli.js`, `cc-accounts`, `cc-accounts.cmd`, `package.json`, `mod.json` and the `icons/` folder of `mods/cc-accounts/` to `~/.config/herdr-app/mods/cc-accounts`, and removes the `accounts.svg` of an older version. It is a copy, not a link: after changing the repo, run `./install.sh` again. `RECIPE.md` and `preview.png` stay out.
 4. Links `~/.local/bin/cc-accounts` to the CLI in that folder, so the terminal and the mod run the same file.
 5. Backs up `keys.json` as `keys.json.bak-<epoch in ms>-<6 random hex digits>` (never over an existing backup) and adds `"ctrl-shift-a": "mod.open:cc-accounts"` under `global`. If `keys.json` is a symbolic link, the file it points to is edited in place and keeps its mode.
 
@@ -143,7 +143,17 @@ right after the `main` block (`"content": { "tab": "active" }`) in the `children
 
 ### Requirements
 
-Node 22 or newer (`install.sh` refuses an older one), Claude Code (`claude` on `PATH`) and Herdr.app. `cc-accounts which` reads a process environment with `ps -E`, which is the macOS form; elsewhere it answers `unknown`.
+Node 22 or newer (`install.sh` refuses an older one), Claude Code (`claude` on `PATH`) and Herdr.app. `cc-accounts which` reads a process environment with `ps -E`, which is the macOS form; Windows reads the session files Claude writes instead (see [Windows](#windows)); elsewhere it answers `unknown`.
+
+### Windows
+
+The mod and the CLI work on Windows 10 and 11 with the native Claude Code installer (`claude.exe`). `install.sh` is a bash installer for macOS; on Windows copy `mods/cc-accounts` to `%USERPROFILE%\.config\herdr-app\mods\`, add `"ctrl-shift-a": "mod.open:cc-accounts"` to the `global` keys of `keys.json` and put the two layout nodes above in a layout of your own. What differs from macOS ([ADR-0002](docs/adr/0002-windows-reads-session-files.md)):
+
+- The mod runs the CLI as `node <mod folder>/cc-accounts`. To use it from a terminal, put the mod folder on your `PATH`: `cc-accounts.cmd` is there.
+- The account of a pane is the account folder whose `sessions/` holds Claude's file for that process, so a Claude reads `unknown` for its first moment, until it writes it. Processes are listed with one PowerShell `Get-CimInstance Win32_Process` query.
+- Folders are linked as junctions. Files (`settings.json`, `CLAUDE.md`, `keybindings.json`, `history.jsonl`) need a symbolic link, which Windows allows only with Developer Mode on (Settings › System › For developers); `add` and `sync` stop and say so without it.
+- The login is the folder's `.credentials.json`: there is no Keychain, and `remove` deletes the login with the folder.
+- A Claude installed with npm (`claude.cmd`) is not started by `cc-accounts run`.
 
 <br/>
 
@@ -488,16 +498,20 @@ The wrapper check looks at the first three `run` markers of the command line and
 
 <br/>
 
-Fill these in after the first login in each account. None of it has been verified against a real login yet.
+Fill these in after the first login in each account. A box is ticked only once it was seen against a real Claude Code or Herdr, with when and where.
 
 - [ ] **Keychain item per folder.** Logging in with `CLAUDE_CONFIG_DIR` creates its own `Claude Code-credentials-<hash>` item and leaves the default item alone. The naming formula (sha256 of the folder path as passed in `CLAUDE_CONFIG_DIR`, NFC, first 8 hex digits, item account equal to the user name, `claude-code-user` as the fallback user) was checked in Claude Code's binary, version 2.1.330, but not against a real login. If a Claude Code update renames the items, accounts read `needs login` until the formula in `mods/cc-accounts/cli.js` is fixed.
-- [ ] **The button's width.** 140 px was estimated, not measured in the app: about twelve characters of an account name fit before the ellipsis.
+- [ ] **The button's width.** The block starts at 140 px and the button then fits it with `layout.resize` to its own width plus 12 px, at any zoom. That a slot resized this way stays put across restarts and layout switches was not watched in the app.
 - [ ] **The `settings.json` link survives.** A write by Claude (`/config`) keeps the link or replaces it with a regular file. `sync` repairs it either way, but it is worth knowing how often it happens.
 - [ ] **`CLAUDE.md` through a link.** The account's `CLAUDE.md`, being a link to `~/.claude/CLAUDE.md`, is loaded as user memory.
 - [ ] **The pane's pid.** The `foreground.pid` Herdr reports for a pane running `cc-accounts run` is the wrapper's or Claude's, and `which` answers correctly for both.
 - [ ] **The form's Enter and Esc.** That Enter reaches the box's `submit` and that Esc reaches the form's key handler while the box holds the keyboard were not seen in the app. The tests prove the handlers, not the real keyboard.
 - [ ] **The Keychain removal.** `security delete-generic-password` deleting the item a real Claude login made (including a possible macOS permission prompt) was checked only against a stand-in, never against the real Keychain. That `security` answers 44 for a missing item was checked on a Mac.
 - [ ] **`--fork-session` with `--resume`.** Present in `claude --help`; its behavior when the source session is still live has not been exercised.
+- [x] **The `pid` in a Windows session file.** Claude's `sessions/<pid>.json` carries a `pid` equal to the number in its name, which is what `which` accepts the file by. Seen on 2026-12-07 with Claude Code 2.1.337 on Windows 11, in `~/.claude` and in two account folders.
+- [ ] **The `.key` file from the first moment.** On Windows, `sessions/<pid>.<hash>.key` exists from the moment Claude starts, before the folder is trusted or the account logged in, so `which` can place a process that has no `<pid>.json` yet. Both files were seen side by side; the moment the `.key` appears was not.
+- [ ] **The desktop app's paths.** The Claude desktop app always runs from a path `DESKTOP_APP` in `mods/cc-accounts/cli.js` matches (`\WindowsApps\Claude_` or `\AnthropicClaude\`), so its `claude.exe` is never taken for Claude Code. Not checked against an installed desktop app.
+- [x] **The stack's `active`.** Herdr names the shown child of `panel-body` in `active`, in its own `main` layout, in the saved clicks and in what `layout()` gives the mod: the button reads the panel as open while the stack shows it. Seen on 2026-12-07 on Windows. A stack without `active` is read as showing its first child.
 
 </details>
 

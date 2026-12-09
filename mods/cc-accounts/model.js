@@ -40,6 +40,9 @@
  * @typedef {object} LayoutNode
  * @property {string} [id] The id.
  * @property {boolean} [hidden] Whether the node is hidden.
+ * @property {string} [type] The kind of node: "row", "column", "stack" or "block".
+ * @property {string} [active] The child a stack shows.
+ * @property {{ px?: number }} [size] The size of the node.
  * @property {LayoutNode[]} [children] The child nodes.
  */
 
@@ -137,12 +140,12 @@ export const newAccountProblem = (name, accounts) => {
 
 // The tab that logs an account in: Claude opens in it and /login is its first message.
 /**
- * @param {string} cli The command that runs the CLI.
+ * @param {string[]} cli The command that runs the CLI.
  * @param {string} name The account name.
  */
 export const loginTab = (cli, name) => ({
   name: `${name} login`,
-  argv: [cli, "run", name],
+  argv: [...cli, "run", name],
   task: LOGIN_TASK,
   focus: true,
 });
@@ -190,9 +193,17 @@ export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const MOD_FOLDER = "mods/cc-accounts";
 
 // The CLI sits in the mod's own folder, so installing the folder installs it. The PATH is the fallback for a
-// copy kept under another name.
-/** @param {string} appHome The folder of Herdr's app data. */
-export const cliCandidates = (appHome) => [`${appHome}/${MOD_FOLDER}/cc-accounts`, "cc-accounts"];
+// copy kept under another name. Each candidate is the start of an argv: Windows cannot start a script by its
+// path, so node runs it there, and the copy on the PATH is the .cmd beside it.
+/**
+ * @param {string} appHome The folder of Herdr's app data.
+ * @param {boolean} [windows] Whether Herdr runs on Windows.
+ * @returns {string[][]} The commands to try, in order.
+ */
+export const cliCandidates = (appHome, windows = false) =>
+  windows
+    ? [["node", `${appHome}/${MOD_FOLDER}/cc-accounts`], ["cc-accounts.cmd"]]
+    : [[`${appHome}/${MOD_FOLDER}/cc-accounts`], ["cc-accounts"]];
 
 // What `cc-accounts ls --json` answers: { demo, accounts }. An older CLI answered the bare list.
 /**
@@ -212,7 +223,15 @@ export const parseListing = (text) => {
 };
 
 /** @param {string | null | undefined} value The path or name to read. */
-const base = (value) => (value ?? "").split("/").pop();
+const base = (value) => (value ?? "").split(/[\\/]/u).pop() ?? "";
+
+// The program a path or name stands for, as Windows names it too: `C:\x\claude.exe` is `claude`.
+/** @param {string | null | undefined} value The path or name to read. */
+const programName = (value) => base(value).replace(/\.exe$/iu, "");
+
+// A session's folder as Claude writes it: absolute, on macOS or with a drive letter on Windows.
+/** @param {string} path The folder to check. */
+export const absolutePath = (path) => path.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(path);
 
 /**
  * @param {string[] | string | null | undefined} argv The argv as the terminal reports it.
@@ -239,7 +258,7 @@ export const claudePid = (terminal) => {
     return null;
   }
   const argv = argvList(fg.argv);
-  const claude = base(fg.name) === "claude" || base(argv[0]) === "claude";
+  const claude = programName(fg.name) === "claude" || programName(argv[0]) === "claude";
   const wrapper = base(argv[1]) === "cc-accounts" && argv[2] === "run";
   return claude || wrapper ? fg.pid : null;
 };
@@ -383,6 +402,82 @@ export const findNode = (node, id) => {
     }
   }
   return null;
+};
+
+/**
+ * @param {LayoutNode | null | undefined} node The layout node to search.
+ * @param {string} id The element id.
+ * @returns {LayoutNode[] | null} The nodes from the root down to the one with the id, or null when absent.
+ */
+const pathTo = (node, id) => {
+  if (!node) {
+    return null;
+  }
+  if (node.id === id) {
+    return [node];
+  }
+  for (const child of node.children ?? []) {
+    const found = pathTo(child, id);
+    if (found) {
+      return [node, ...found];
+    }
+  }
+  return null;
+};
+
+// The node a row lays out for the block: the block itself, or the column it is wrapped in.
+/**
+ * @param {LayoutNode | null | undefined} root The layout.
+ * @param {string} id The id of the block.
+ * @returns {LayoutNode | null} The block or its nearest ancestor that is a row's child, or null when absent.
+ */
+export const rowSlot = (root, id) => {
+  const path = pathTo(root, id);
+  if (!path) {
+    return null;
+  }
+  for (let i = path.length - 1; i > 0; i -= 1) {
+    if (path[i - 1].type === "row") {
+      return path[i];
+    }
+  }
+  return null;
+};
+
+/**
+ * @typedef {object} PanelSpot
+ * @property {string} column The node that layout.show and layout.hide act on.
+ * @property {string | null} stack The stack the panel is a child of, when it shares a place with other panels.
+ * @property {boolean} shown Whether the panel is on screen.
+ */
+
+// The panel has a column of its own, or it is one child of a stack (next to Files and Changes), whose
+// parent is shown and hidden. A layout with neither has no spot: the panel block then counts as shown.
+/**
+ * @param {LayoutNode | null | undefined} root The layout.
+ * @param {string} columnId The id of the panel's own column.
+ * @param {string} bodyId The id of the panel block.
+ * @returns {PanelSpot | null} Where the panel is, or null when the layout has no place for it.
+ */
+export const panelSpot = (root, columnId, bodyId) => {
+  const own = findNode(root, columnId);
+  if (own) {
+    return { column: columnId, stack: null, shown: own.hidden !== true };
+  }
+  const path = pathTo(root, bodyId);
+  if (!path || path.length < 3) {
+    return null;
+  }
+  const at = path.length - 2;
+  const stack = path[at];
+  const column = path[at - 1];
+  if (stack.type !== "stack" || typeof stack.id !== "string" || typeof column.id !== "string") {
+    return null;
+  }
+  // A stack that names no active child shows its first one.
+  const active = stack.active ?? stack.children?.[0]?.id;
+  const shown = !path.slice(0, -1).some((n) => n.hidden === true) && active === bodyId;
+  return { column: column.id, stack: stack.id, shown };
 };
 
 // The key a read answers for: the focused pid and every Claude pid. A read is due when it changes or ages out.

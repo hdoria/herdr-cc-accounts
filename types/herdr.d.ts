@@ -48,8 +48,10 @@ declare module "gpui-kit" {
     | "h"
     | "id"
     | "items_center"
+    | "items_end"
     | "justify_center"
     | "justify_end"
+    | "max_w"
     | "mb"
     | "mt"
     | "min_h"
@@ -84,6 +86,8 @@ declare module "gpui-kit" {
     on_click(handler: (event: unknown, cx: Cx) => void): Element;
     on_mouse_down(button: "left" | "right", handler: (event: unknown, cx: Cx) => void): Element;
     on_key_down(handler: (event: KeyEvent, cx: Cx) => void): Element;
+    /** Sizes are window px: divide them by `settings().zoom`. */
+    on_size_change(handler: (size: { width: number; height: number }, cx: Cx) => void): Element;
     track_focus(handle: FocusHandle): Element;
   };
 
@@ -170,6 +174,8 @@ declare module "herdr" {
   export function layout(): unknown;
   export function theme(): Record<string, string>;
   export function settings(): Record<string, unknown>;
+  /** Null when there is no window (during `herdr-app check`). */
+  export function window(): { platform: "linux" | "macos" | "windows" } | null;
 
   export interface OverlaySpec {
     mod?: string;

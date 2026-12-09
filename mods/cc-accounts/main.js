@@ -34,11 +34,13 @@ import {
   layout,
   shared,
   setShared,
+  window,
 } from "herdr";
 
 import {
   ACCOUNT_NAME,
   ADD_POPUP_HEIGHT,
+  absolutePath,
   ADD_ROW_HEIGHT,
   SESSION_ID,
   accountPanes,
@@ -50,7 +52,8 @@ import {
   demoView,
   divergentOf,
   failureText,
-  findNode,
+  panelSpot,
+  rowSlot,
   goToCommands,
   groupAccounts,
   initial,
@@ -76,6 +79,13 @@ const DATA_KEY = "cc-accounts.data";
 const LOCK_KEY = "cc-accounts.lock";
 const OPEN_KEY = "cc-accounts.open";
 const PANEL_NODE = "cc-accounts-panel";
+const BODY_NODE = "cc-accounts";
+const TOGGLE_NODE = "cc-accounts-toggle";
+// The toggle sits at the end of the tab bar: its slot is the button plus the bar's right padding.
+const TOGGLE_PAD = 12;
+const TOGGLE_MAX = 200;
+// The tab bar centers its panel buttons in a strip this tall at the bottom of its row, not in the whole row.
+const TAB_STRIP = 35;
 const LIVE_ROLES = new Set(["chip", "toggle", "panel"]);
 const POPUP_WIDTH = 340;
 const TIP = "A running process keeps its account. Switching opens a new process.";
@@ -102,7 +112,7 @@ const REMOVE_TIMEOUT_MS = 120_000;
  * @typedef {object} SharedRead
  * @property {Account[]} accounts The accounts the CLI listed.
  * @property {boolean} demo Whether the CLI is in demo mode.
- * @property {string | null} cli The command that answered the read.
+ * @property {string[] | null} cli The command that answered the read.
  * @property {Record<string, string>} byPid The account name per pid.
  * @property {Session | null} session The session of the focused Claude, if any.
  * @property {number | null} focusPid The pid of the focused Claude, if any.
@@ -116,6 +126,25 @@ const viewProps = () => props() ?? {};
 
 /** @returns {SharedRead | null | undefined} The last read, shared by every copy of the mod. */
 const lastRead = () => shared(DATA_KEY);
+
+// The command that answered the last read. A read saved by an older copy kept it as a string, which is not used.
+/** @returns {string[] | null} The command, or null when there is none. */
+const savedCli = () => {
+  const cli = lastRead()?.cli;
+  return Array.isArray(cli) ? cli : null;
+};
+
+const onWindows = () => window()?.platform === "windows";
+
+/**
+ * @param {string[]} cli The command that runs the CLI.
+ * @param {string[]} args The arguments for the CLI.
+ * @param {{ timeout?: number }} [options] The options of the call.
+ */
+const execCli = async (cli, args, options) => {
+  const [program, ...rest] = cli;
+  return await (options ? exec(program, [...rest, ...args], options) : exec(program, [...rest, ...args]));
+};
 
 /** @returns {boolean} Whether `herdr-app check` is running the mod instead of a person. */
 const inCheck = () => checking() === true;
@@ -134,27 +163,28 @@ const present = (text) => typeof text === "string" && text !== "";
 const errorMessage = (e) => (typeof e === "object" && e !== null && "message" in e ? String(e.message) : String(e));
 
 /** @param {string} text The text the CLI failed with. */
-const pathMessage = (text) => (/ENOENT|not found|127/iu.test(text) ? "cc-accounts is not on PATH" : text);
+const pathMessage = (text) =>
+  /ENOENT|not found|127|cannot find|os error 2/iu.test(text) ? "cc-accounts is not on PATH" : text;
 
 // Runs the CLI, trying the copy in this mod's folder first. `known` is the one that worked on the last read.
 /**
  * @param {string[]} args The arguments for the CLI.
- * @param {string | null} known The command that worked last time, if any.
+ * @param {string[] | null} known The command that worked last time, if any.
  * @param {{ timeout?: number }} [options] The options of the call.
- * @returns {Promise<{ cli: string, result: import("herdr").ExecResult }>} The command that worked and its result.
+ * @returns {Promise<{ cli: string[], result: import("herdr").ExecResult }>} The command that worked and its result.
  */
 const cliExec = async (args, known, options) => {
-  /** @param {string} cli The CLI to run. */
-  const attempt = async (cli) => ({ cli, result: await (options ? exec(cli, args, options) : exec(cli, args)) });
-  return await firstThatWorks(present(known) ? [known] : cliCandidates(appHome()), attempt);
+  /** @param {string[]} cli The CLI to run. */
+  const attempt = async (cli) => ({ cli, result: await execCli(cli, args, options) });
+  return await firstThatWorks(known ? [known] : cliCandidates(appHome(), onWindows()), attempt);
 };
 
 // Tries the candidates one at a time, in order, and stops at the first that works. They run in sequence on purpose:
 // each one is a CLI call that may write (add, remove), so a later one only runs when the one before it failed.
 /**
- * @template T
- * @param {string[]} candidates The candidates, in the order to try them.
- * @param {(candidate: string) => Promise<T>} attempt The call to make with one candidate.
+ * @template C, T
+ * @param {C[]} candidates The candidates, in the order to try them.
+ * @param {(candidate: C) => Promise<T>} attempt The call to make with one candidate.
  * @param {unknown} [failure] The error of the candidate tried before, thrown when none is left.
  * @returns {Promise<T>} The result of the first candidate that works.
  */
@@ -400,8 +430,35 @@ const statStrip = (t, st) => {
 /** @param {AccountsView} v The view being drawn. */
 const chipText = (v) => (present(v.current) ? `this pane · ${v.current}` : "no Claude here");
 
-// The panel node's hidden flag lives in the layout. A panel block with no such node (another layout) counts as shown.
-const panelHidden = () => Boolean(findNode(layout(), PANEL_NODE)?.hidden);
+// Where the panel is: its own column, or one child of a stack it shares with other panels.
+const spot = () => panelSpot(layout(), PANEL_NODE, BODY_NODE);
+
+// The panel's visibility lives in the layout. A panel block with no such place (another layout) counts as shown.
+const panelHidden = () => {
+  const at = spot();
+  return at !== null && !at.shown;
+};
+
+const hidePanel = () => {
+  run("layout.hide", { id: spot()?.column ?? PANEL_NODE });
+};
+
+// Fits the toggle's slot in the layout to the button, so it sits next to the tab bar's own panel buttons.
+/** @param {number} width The button's width, in window px. */
+const fitToggle = (width) => {
+  if (inCheck() || width <= 0) {
+    return;
+  }
+  const slot = rowSlot(layout(), TOGGLE_NODE);
+  if (slot === null || typeof slot.id !== "string") {
+    return;
+  }
+  const px = Math.ceil(width / (Number(settings().zoom) || 1)) + TOGGLE_PAD;
+  if (Math.abs((slot.size?.px ?? 0) - px) <= 1) {
+    return;
+  }
+  run("layout.resize", { id: slot.id, px });
+};
 
 // The pids of every local pane whose foreground process is Claude, each once.
 /** @returns {number[]} The pids of the panes running Claude. */
@@ -439,21 +496,32 @@ const readOrNull = async (path) => {
   }
 };
 
+// Windows has no pgrep, so the CLI lists the children there.
+/**
+ * @param {number} pid The process id.
+ * @param {string[]} cli The command that runs the CLI.
+ */
+const childrenOf = async (pid, cli) =>
+  await (onWindows() ? execCli(cli, ["children", String(pid)]) : exec("pgrep", ["-P", String(pid)])).catch(() => ({
+    stdout: "",
+  }));
+
 // Claude writes sessions/<pid>.json inside its own account folder. The pane's pid may be the
 // `cc-accounts run` wrapper in front of claude, so its direct children are tried too.
 /**
  * @param {FocusedClaude} focus The focused Claude, if any.
  * @param {Account[]} accounts The accounts the last read listed.
  * @param {string | null} current The name of the account in the focused pane, if any.
+ * @param {string[]} cli The command that runs the CLI.
  * @returns {Promise<Session | null>} The session, or null when there is none.
  */
-const findSession = async (focus, accounts, current) => {
+const findSession = async (focus, accounts, current, cli) => {
   const account = accounts.find((a) => a.name === current);
   if (!account) {
     return null;
   }
   const dir = account.dir ?? `${home()}/.claude`;
-  const children = await exec("pgrep", ["-P", String(focus.pid)]).catch(() => ({ stdout: "" }));
+  const children = await childrenOf(focus.pid, cli);
   const candidates = [
     focus.pid,
     ...children.stdout
@@ -469,7 +537,7 @@ const findSession = async (focus, accounts, current) => {
     }
     try {
       const { sessionId, cwd } = JSON.parse(text);
-      if (SESSION_ID.test(sessionId ?? "") && typeof cwd === "string" && cwd.startsWith("/")) {
+      if (SESSION_ID.test(sessionId ?? "") && typeof cwd === "string" && absolutePath(cwd)) {
         return { id: sessionId, cwd };
       }
     } catch {
@@ -487,7 +555,7 @@ const closePopup = () => {
 };
 
 // The command that opens Claude in an account: the CLI that answered the last read, else the one in the mod's folder.
-const cliCommand = () => lastRead()?.cli ?? cliCandidates(appHome())[0];
+const cliCommand = () => savedCli() ?? cliCandidates(appHome(), onWindows())[0];
 
 /**
  * @param {AccountsView} v The view being drawn.
@@ -714,7 +782,7 @@ export default class ClaudeCodeAccounts extends View {
     let accounts;
     /** @type {boolean} */
     let demo;
-    let cli = before?.cli ?? null;
+    let cli = savedCli();
     /** @type {Record<string, string>} */
     let byPid = {};
     let session = null;
@@ -733,11 +801,11 @@ export default class ClaudeCodeAccounts extends View {
         // One call resolves every Claude pane. It exits 1 when a pid vanished meanwhile; its other lines still count.
         const ask = focus && !pids.includes(focus.pid) ? [...pids, focus.pid] : pids;
         if (ask.length > 0) {
-          const which = await exec(cli, ["which", ...ask.map(String)]);
+          const which = await execCli(cli, ["which", ...ask.map(String)]);
           byPid = parseWhich(which.stdout, accounts);
         }
         if (focus) {
-          session = await findSession(focus, accounts, byPid[String(focus.pid)] ?? null);
+          session = await findSession(focus, accounts, byPid[String(focus.pid)] ?? null, cli);
         }
       }
     } catch (error_) {
@@ -773,7 +841,7 @@ export default class ClaudeCodeAccounts extends View {
       return;
     }
     closePopup();
-    run("tab.new", { argv: [cliCommand(), "run", name] });
+    run("tab.new", { argv: [...cliCommand(), "run", name] });
   }
 
   // The focused pane keeps running in its own account. --fork-session gives the copy its own session id,
@@ -790,7 +858,7 @@ export default class ClaudeCodeAccounts extends View {
     run("terminal.open", {
       place: "right",
       folder: session.cwd,
-      argv: [cliCommand(), "run", name, "--resume", session.id, "--fork-session"],
+      argv: [...cliCommand(), "run", name, "--resume", session.id, "--fork-session"],
     });
   }
 
@@ -880,7 +948,7 @@ export default class ClaudeCodeAccounts extends View {
    */
   async create(form, name, cx) {
     try {
-      const { cli, result } = await cliExec(["add", name], lastRead()?.cli ?? null);
+      const { cli, result } = await cliExec(["add", name], savedCli());
       if (result.code !== 0) {
         form.error = failureText(result.stderr === "" ? result.stdout : result.stderr, "cc-accounts add failed");
         return;
@@ -975,7 +1043,7 @@ export default class ClaudeCodeAccounts extends View {
         removal.error = "The files changed. Check the list and confirm again.";
         return;
       }
-      const { result } = await cliExec(removeArgs(removal.name, removal.divergent), lastRead()?.cli ?? null, {
+      const { result } = await cliExec(removeArgs(removal.name, removal.divergent), savedCli(), {
         timeout: REMOVE_TIMEOUT_MS,
       });
       if (result.code !== 0) {
@@ -995,7 +1063,17 @@ export default class ClaudeCodeAccounts extends View {
   }
 
   togglePanel() {
-    run("layout.toggle", { id: PANEL_NODE });
+    const at = spot();
+    if (at === null || at.stack === null) {
+      run("layout.toggle", { id: PANEL_NODE });
+      return;
+    }
+    if (at.shown) {
+      run("layout.hide", { id: at.column });
+      return;
+    }
+    run("layout.select", { stack: at.stack, child: BODY_NODE });
+    run("layout.show", { id: at.column });
   }
 
   // Takes the user to a pane: its space, then its tab, then the pane.
@@ -1072,42 +1150,48 @@ export default class ClaudeCodeAccounts extends View {
     this.sync(cx);
     const v = this.view();
     const t = theme();
-    const node = findNode(layout(), PANEL_NODE);
-    const on = node !== null && node.hidden !== true;
+    const on = spot()?.shown === true;
     const name = present(v.current) && !present(v.error) ? v.current : null;
     return h_flex()
       .size_full()
-      .pr(10)
-      .items_center()
+      .pr(TOGGLE_PAD)
+      .items_end()
       .bg(t.chrome)
-      .border_b(1)
-      .border_color(t.border)
       .child(
         h_flex()
-          .id("cc-accounts-toggle")
-          .h(26)
-          .px(8)
-          .gap(6)
-          .flex_1()
-          .min_w(0)
+          .h(TAB_STRIP)
+          .flex_none()
           .items_center()
-          .rounded(6)
-          .text_size(12)
-          .bg(on ? t.selected : t.chrome)
-          .text_color(on ? t.foreground : t.muted)
-          .hover((s) => s.bg(t.hover))
-          .cursor_pointer()
-          .on_mouse_down("left", stop)
-          .on_click(() => {
-            this.togglePanel();
-          })
-          .tooltip(toggleTip(v))
-          .child(name === null ? icon("users", 16, on ? t.foreground : t.muted) : avatar(t, name, 16))
           .child(
-            div()
-              .min_w(0)
-              .truncate()
-              .child(name ?? "Accounts"),
+            h_flex()
+              .id("cc-accounts-toggle")
+              .h(28)
+              .px(9)
+              .gap(6)
+              .flex_none()
+              .max_w(TOGGLE_MAX)
+              .items_center()
+              .rounded(7)
+              .text_size(12.5)
+              .when(on, (el) => el.bg(t.selected))
+              .text_color(on ? t.foreground : t.muted)
+              .hover((s) => s.bg(t.hover))
+              .cursor_pointer()
+              .on_size_change(({ width }) => {
+                fitToggle(width);
+              })
+              .on_mouse_down("left", stop)
+              .on_click(() => {
+                this.togglePanel();
+              })
+              .tooltip(toggleTip(v))
+              .child(name === null ? icon("users", 16, on ? t.foreground : t.muted) : avatar(t, name, 16))
+              .child(
+                div()
+                  .min_w(0)
+                  .truncate()
+                  .child(name ?? "Accounts"),
+              ),
           ),
       );
   }
@@ -1214,6 +1298,7 @@ export default class ClaudeCodeAccounts extends View {
     return v_flex()
       .id(`account-${a.name}`)
       .flex_none()
+      .mb(4)
       .child(row)
       .when(removal !== null, (el) => el.child(this.removeConfirm(t, a, removal)))
       .when(open, (el) =>
@@ -1379,7 +1464,7 @@ export default class ClaudeCodeAccounts extends View {
         div()
           .text_size(s.body)
           .text_color(t.foreground)
-          .child(`Remove ${a.name}? Its login is deleted from the Keychain.`),
+          .child(`Remove ${a.name}? Its login is deleted ${onWindows() ? "with the folder" : "from the Keychain"}.`),
       )
       .when(removal.divergent.length > 0, (el) =>
         el.child(
@@ -1554,7 +1639,7 @@ export default class ClaudeCodeAccounts extends View {
           t,
           chipText(v),
           () => {
-            run("layout.hide", { id: PANEL_NODE });
+            hidePanel();
           },
           (_e, clicked) => {
             this.openForm(clicked);

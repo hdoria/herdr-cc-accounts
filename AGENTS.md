@@ -121,7 +121,7 @@ pnpm exec oxfmt --write
 pnpm exec commitlint --edit
 ```
 
-Required CI checks: `commits`, `lint` (format, lint, type-check) and `test` (coverage and build), which runs as `test (node 22)` and `test (node 24)`. The `test` job runs on `macos-latest` because the CLI reads a process environment with `ps -E`.
+Required CI checks: `commits`, `lint` (format, lint, type-check) and `test` (coverage and build), which runs as `test (node 22)` and `test (node 24)`. The `test` job runs on `macos-latest` because the CLI reads a process environment with `ps -E`. `test (windows, node 24)` runs the same scripts on `windows-latest`, where the tests whose stand-ins are POSIX shell scripts are skipped and `test/windows.test.mjs` covers the Windows paths (ADR-0002).
 
 Install the hooks once per clone with `pnpm install`: the `prepare` script runs `lefthook install`.
 

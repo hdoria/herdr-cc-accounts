@@ -10,7 +10,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const MOD_NAME = "cc-accounts";
-const REQUIRED = ["main.js", "model.js", "cli.js", "cc-accounts", "mod.json"];
+export const REQUIRED = ["main.js", "model.js", "cli.js", "cc-accounts", "cc-accounts.cmd", "package.json", "mod.json"];
 const GALLERY = ["RECIPE.md", "preview.png"];
 const RECIPE_SECTIONS = ["What you see", "How it behaves", "Built from", "Watch out", "Done when"];
 const MODULES = ["main.js", "model.js", "cli.js"];
@@ -42,10 +42,11 @@ const checkFiles = (mod) => {
     }
   }
 
+  // Windows keeps no executable bit: the mod runs the CLI through node there, and git keeps the bit for the rest.
   try {
     // The CLI is executable when any of the three octal digits of its mode is odd.
     const digits = statSync(path.join(mod, "cc-accounts")).mode.toString(8).padStart(3, "0").slice(-3);
-    if (/^[02468]{3}$/u.test(digits)) {
+    if (process.platform !== "win32" && /^[02468]{3}$/u.test(digits)) {
       found.push("the CLI is not executable");
     }
   } catch {

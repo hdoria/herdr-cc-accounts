@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 const { join } = path;
@@ -9,7 +10,7 @@ const { join } = path;
 const MOD = join(import.meta.dirname, "..", "mods", "cc-accounts");
 const CLI = "/app/mods/cc-accounts/cc-accounts";
 const SOURCE = readFileSync(join(MOD, "main.js"), "utf-8");
-const MODEL = await import(join(MOD, "model.js"));
+const MODEL = await import(pathToFileURL(join(MOD, "model.js")).href);
 const SESSION = { id: "123e4567-e89b-12d3-a456-426614174000", cwd: "/work/it's $(a) `b`" };
 const DATA = "cc-accounts.data";
 const LOCK = "cc-accounts.lock";
@@ -51,7 +52,7 @@ const load = (world) => {
               return self;
             };
           }
-          if (key === "on_click" || key === "on_key_down") {
+          if (key === "on_click" || key === "on_key_down" || key === "on_size_change") {
             return (fn) => {
               handlers.push({ id, event: key, fn });
               return self;
@@ -115,10 +116,11 @@ const load = (world) => {
       closeOverlay: (id) => calls.closeOverlay.push(id),
       checking: () => false,
       theme: () => new Proxy({}, { get: (_, key) => `#${String(key)}` }),
-      settings: () => ({}),
+      settings: () => world.settings ?? {},
       home: () => "/home/test",
       appHome: () => "/app",
-      readTextFile: () => Promise.resolve(null),
+      window: () => (world.platform ? { platform: world.platform } : null),
+      readTextFile: (file) => Promise.resolve(world.files?.[file] ?? null),
       shared: (key) => world.store.get(key) ?? null,
       setShared: (key, value) => {
         world.store.set(key, value);
@@ -211,6 +213,41 @@ const cxFor = (extra = {}) => {
 const layoutWith = (hidden) => ({
   id: "root",
   children: [{ id: "work", children: [{ id: "cc-accounts-panel", hidden }] }],
+});
+
+// A tab bar row that holds the toggle block at the given width.
+const tabBar = (px) => ({
+  id: "root",
+  type: "column",
+  children: [
+    {
+      id: "tabs-row",
+      type: "row",
+      children: [{ id: "tabs" }, { id: "cc-accounts-toggle", type: "block", size: { px } }],
+    },
+  ],
+});
+
+// What the toggle runs once its button reports the given width, in a tab bar row whose slot has px.
+const resized = (px, width, settings) => {
+  const w = filled({ role: "toggle", props: null, layout: tabBar(px), settings });
+  const { mod, calls, handlers } = load(w);
+  mod.render(cxFor().cx);
+  handler(handlers, "cc-accounts-toggle", "on_size_change")({ width, height: 28 }, cxFor().cx);
+  return calls.run;
+};
+
+// The panel as one child of the stack Files and Changes share, the way Herdr's main layout holds them.
+const stackWith = (active, hidden = false) => ({
+  id: "root",
+  children: [
+    {
+      id: "panel",
+      type: "column",
+      hidden,
+      children: [{ id: "panel-body", type: "stack", active, children: [{ id: "files" }, { id: "cc-accounts" }] }],
+    },
+  ],
 });
 
 const stale = (extra = {}) =>
@@ -361,6 +398,56 @@ describe("mod behavior", () => {
     const { mod, calls } = load(world);
     mod.togglePanel();
     assert.deepEqual(calls.run, [["layout.toggle", { id: "cc-accounts-panel" }]]);
+  });
+
+  test("in a shared stack the toggle picks the panel, and hides the column when the panel is already shown", () => {
+    world.layout = stackWith("files");
+    const away = load(world);
+    away.mod.togglePanel();
+    assert.deepEqual(away.calls.run, [
+      ["layout.select", { stack: "panel-body", child: "cc-accounts" }],
+      ["layout.show", { id: "panel" }],
+    ]);
+    world.layout = stackWith("cc-accounts");
+    const here = load(world);
+    here.mod.togglePanel();
+    assert.deepEqual(here.calls.run, [["layout.hide", { id: "panel" }]]);
+  });
+
+  test("the toggle's slot is resized to the button plus the bar's end padding, at any zoom", () => {
+    assert.deepEqual(resized(140, 90), [["layout.resize", { id: "cc-accounts-toggle", px: 102 }]]);
+    assert.deepEqual(resized(140, 180, { zoom: 2 }), [["layout.resize", { id: "cc-accounts-toggle", px: 102 }]]);
+    assert.deepEqual(resized(102, 181, { zoom: 2 }), [], "a slot within a pixel is left alone");
+  });
+
+  test("a toggle no row holds is not resized", () => {
+    world = filled({ role: "toggle", props: null, layout: layoutWith(false) });
+    const { mod, calls, handlers } = load(world);
+    mod.render(cxFor().cx);
+    handler(handlers, "cc-accounts-toggle", "on_size_change")({ width: 90, height: 28 }, cxFor().cx);
+    assert.deepEqual(calls.run, []);
+  });
+
+  test("in a shared stack the panel's close button hides the column", () => {
+    world = filled({ role: "panel", props: null, layout: stackWith("cc-accounts") });
+    const { mod, calls, handlers } = load(world);
+    mod.render(cxFor().cx);
+    handler(handlers, "close")({}, cxFor().cx);
+    assert.deepEqual(calls.run, [["layout.hide", { id: "panel" }]]);
+  });
+
+  test("a panel the stack does not show runs no command", async () => {
+    world.role = "panel";
+    world.terminals = [claude(41)];
+    world.layout = stackWith("files");
+    world.exec = (_c, args) =>
+      Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
+    const { mod, calls } = load(world);
+    const { cx, pending } = cxFor();
+    mod.sync(cx);
+    mod.timerRead(cx);
+    await Promise.all(pending);
+    assert.deepEqual(calls.exec, []);
   });
 
   test("a hidden panel runs no command, and reading again after it shows needs no focus change", async () => {
@@ -802,9 +889,52 @@ describe("mod behavior", () => {
       calls.exec.map(([c]) => c),
       [CLI, "cc-accounts", "cc-accounts", "pgrep"],
     );
-    assert.equal(world.store.get(DATA).cli, "cc-accounts");
+    assert.deepEqual(world.store.get(DATA).cli, ["cc-accounts"]);
     mod.newTab("work");
     assert.deepEqual(calls.run, [["tab.new", { argv: ["cc-accounts", "run", "work"] }]]);
+  });
+
+  test("on Windows node runs the CLI, the CLI lists the children and a session with a drive letter counts", async () => {
+    const argv = [String.raw`C:\n\node.exe`, CLI, "run", "work"];
+    world.platform = "windows";
+    world.terminals = [{ address: "t1", foreground: { name: "node.exe", argv, pid: 41 } }];
+    world.files = { "/x/work/sessions/42.json": JSON.stringify({ sessionId: SESSION.id, cwd: String.raw`C:\work` }) };
+    world.exec = (command, args) => {
+      const [, verb] = args;
+      const out = { ls: listing(), which: "41 work\n", children: "42\r\n" };
+      return Promise.resolve({ code: 0, stdout: out[verb] ?? "", stderr: "" });
+    };
+    const { mod, calls } = load(world);
+    mod.role = "toggle";
+    const { cx, pending } = cxFor();
+    mod.sync(cx);
+    await Promise.all(pending);
+    assert.deepEqual(
+      calls.exec.map(([c, a]) => [c, a[1]]),
+      [
+        ["node", "ls"],
+        ["node", "which"],
+        ["node", "children"],
+      ],
+    );
+    assert.ok(calls.exec.every(([, a]) => a[0] === "/app/mods/cc-accounts/cc-accounts"));
+    assert.deepEqual(world.store.get(DATA).session, { id: SESSION.id, cwd: String.raw`C:\work` });
+    mod.newTab("work");
+    assert.deepEqual(calls.run, [["tab.new", { argv: ["node", "/app/mods/cc-accounts/cc-accounts", "run", "work"] }]]);
+  });
+
+  test("a CLI an older copy saved as a string is not reused", async () => {
+    world.terminals = [claude(41)];
+    world.store = new Map([[DATA, { cli: "/old/cc-accounts", at: 0, key: "" }]]);
+    world.exec = (command, args) =>
+      Promise.resolve({ code: 0, stdout: args[0] === "ls" ? listing() : "41 work\n", stderr: "" });
+    const { mod, calls } = load(world);
+    mod.role = "toggle";
+    const { cx, pending } = cxFor();
+    mod.sync(cx);
+    await Promise.all(pending);
+    assert.equal(calls.exec[0][0], CLI);
+    assert.deepEqual(world.store.get(DATA).cli, [CLI]);
   });
 
   test("when no copy of the CLI can start the error says so and the next read tries both again", async () => {
